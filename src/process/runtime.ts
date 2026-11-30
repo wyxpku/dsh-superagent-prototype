@@ -78,7 +78,7 @@ export class ProcessRuntime {
 
   private lock(): () => void {
     mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
-    return lockSync(this.stateDir, { realpath: false, stale: 30_000, retries: 0 })
+    return lockSync(this.stateDir, { realpath: false, stale: 30 * 60_000, retries: 0 })
   }
 
   private async save(state: RunState): Promise<void> { await writeRun(this.stateDir, state) }
