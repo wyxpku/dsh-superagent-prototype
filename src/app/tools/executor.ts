@@ -33,7 +33,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         project: z.string().optional().describe('Project root; omit to use the execution directory.'),
       }).strict(),
       execute: async args => {
-        const root = args.project ?? process.env.DSH_SUPERAGENT_DIR ?? ticket.execution?.directory
+        const root = args.project ?? ticket.execution?.directory ?? process.env.DSH_SUPERAGENT_DIR
         if (!root) throw new Error('no project root: pass project or set DSH_SUPERAGENT_DIR')
         const instructions = await loadProjectInstructions(root)
         return { op: args.op, ...buildPlan(instructions) }

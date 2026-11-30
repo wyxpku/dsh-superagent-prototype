@@ -64,7 +64,6 @@ export class ClaudeSkillRunner implements StepExecutor {
     const matches = [...text.matchAll(/OUTCOME:\s*([^\s]+)/gi)]
     if (!matches.length) throw new Error(`skill ${skill} did not return OUTCOME`)
     const outcome = matches.at(-1)![1]!.toLowerCase()
-    if (outcome === 'failed') throw new Error(`skill ${skill} returned failed`)
     if (context.outcomes.length && !context.outcomes.includes(outcome)) throw new Error(`skill ${skill} returned unexpected outcome: ${outcome}`)
     return { outcome, output: `${text}\n${stderr}`.slice(-4000) }
   }

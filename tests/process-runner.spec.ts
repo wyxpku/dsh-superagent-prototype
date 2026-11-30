@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ClaudeSkillRunner, CommandRunner } from '../src/process/runner.ts'
@@ -44,6 +44,16 @@ test('unexpected outcome fails closed', async () => {
   try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /unexpected outcome/) }
   finally { fake.restore() }
 })
+test('disallowed tools follow delivery and skill', async () => {
+  const fake = fakeClaude(`printf '%s' '{"result":"OUTCOME: published"}'\nprintf '%s\\n' "$@" > "$(dirname "$0")/args"`)
+  try {
+    const ctx: StepContext = { ...context(['published']), step: { ...context(['published']).step, run: { kind: 'skill', value: 'skills/qwatt-publish' } }, delivery: { push: true, pr: true } }
+    await new ClaudeSkillRunner(tmpdir()).run(ctx)
+    const args = readFileSync(join(fake.dir, 'args'), 'utf8')
+    assert.match(args, /Bash\(gh pr merge:\*\)/)
+    assert.doesNotMatch(args, /Bash\(git push:\*\)/)
+  } finally { fake.restore() }
+})
 test('non-zero claude exit fails closed', async () => {
   const fake = fakeClaude('exit 1')
   try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex']))) }
@@ -51,7 +61,7 @@ test('non-zero claude exit fails closed', async () => {
 })
 test('OUTCOME: failed fails closed', async () => {
   const fake = fakeClaude(`printf '%s' '{"result":"OUTCOME: failed"}'`)
-  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /returned failed/) }
+  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /unexpected outcome/) }
   finally { fake.restore() }
 })
 test('command runner reports ok and failed', async () => {

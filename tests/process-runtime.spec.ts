@@ -83,6 +83,13 @@ test('linear step failure does not advance', async () => {
   const result = await runtime.start('fix bug', 'run-fail')
   assert.equal(result.state.status, 'failed')
 })
+test('declared failed transition is followed', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    writes: []\n    next:\n      - {on: ok, goto: done}\n      - {on: failed, goto: done}\n`)
+  const instructions = await loadProjectInstructions(root)
+  const runtime = new ProcessRuntime(instructions, new FakeExecutor({ only: { outcome: 'failed' } }), undefined, join(root, 'state'))
+  const result = await runtime.start('fix bug', 'run-declared-fail')
+  assert.equal(result.state.status, 'done')
+})
 test('resume after an allowed write does not require a clean tree', async () => {
   const root = fixture(`contract: superagent.process/v1\nentry: write\nsteps:\n  - id: write\n    run: command:true\n    writes: ["out.txt"]\n    next: gate\n  - id: gate\n    wait:\n      for: human\n      ask: templates/gate.md\n      outcomes: [approved]\n      record: gate\n    next: done\n`)
   execFileSync('git', ['-C', root, 'init', '-q'])
@@ -92,10 +99,14 @@ test('resume after an allowed write does not require a clean tree', async () => 
   execFileSync('git', ['-C', root, 'commit', '-qm', 'base'])
   const instructions = await loadProjectInstructions(root)
   const stateDir = mkdtempSync(join(tmpdir(), 'process-state-'))
-  const first = await new ProcessRuntime(instructions, new FakeExecutor({ write: { outcome: 'done' } }), new GitWorkspaceGuard(root), stateDir).start('fix bug', 'run-write')
+  const executor = { run: async (context: Parameters<StepExecutor['run']>[0]) => {
+    if (context.step.id === 'write') writeFileSync(join(root, 'out.txt'), 'written\n')
+    return { outcome: 'done' }
+  } }
+  const first = await new ProcessRuntime(instructions, executor, new GitWorkspaceGuard(root), stateDir).start('fix bug', 'run-write')
   assert.equal(first.state.status, 'waiting')
   const guard = new GitWorkspaceGuard(root, first.state.base)
-  const resumed = await new ProcessRuntime(instructions, new FakeExecutor({}), guard, stateDir).resume('run-write', 'approved')
+  const resumed = await new ProcessRuntime(instructions, executor, guard, stateDir).resume('run-write', 'approved')
   assert.equal(resumed.state.status, 'done')
 })
 test('bad resume outcome fails', async () => {

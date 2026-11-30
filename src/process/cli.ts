@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** CLI for the project-agnostic runtime: dry-run, run, resume, status. It never merges or pushes. */
+/** CLI for the project-agnostic runtime: dry-run, run, resume, status. Merge is never allowed; push/PR only through a publish-authorized skill. */
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { loadProjectInstructions, InstructionsError } from './loader.ts'
