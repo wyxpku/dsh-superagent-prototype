@@ -85,18 +85,6 @@ test('unknown next target blocks', () => {
     steps: [{ id: 'a', run: 'command:true', writes: [], next: 'missing' }],
   }), ProcessError)
 })
-test('role writes must be inside step writes', () => {
-  assert.throws(() => validateProcess({
-    contract: 'superagent.process/v1', entry: 'a',
-    steps: [{ id: 'a', run: 'skill:x', writes: ['out/**'], roles: [{ id: 'r', writes: ['evil/**'] }], next: 'done' }],
-  }), /not in step writes/)
-})
-test('role writes may be nested under a step glob', () => {
-  assert.doesNotThrow(() => validateProcess({
-    contract: 'superagent.process/v1', entry: 'a',
-    steps: [{ id: 'a', run: 'skill:x', writes: ['src/**'], roles: [{ id: 'r', writes: ['src/a/**'] }], next: 'done' }],
-  }))
-})
 test('role isolation may be shared by default', () => {
   assert.doesNotThrow(() => validateProcess({
     contract: 'superagent.process/v1', entry: 'a',

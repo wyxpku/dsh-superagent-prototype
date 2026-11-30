@@ -23,12 +23,6 @@ export function parseRoles(value: unknown, path: string): import('./types.ts').T
     return { id: item.id, ...(typeof item.prompt === 'string' ? { prompt: item.prompt } : {}), ...(item.isolation === 'fresh' || item.isolation === 'shared' ? { isolation: item.isolation } : {}), ...(writes.length ? { writes } : {}) }
   })
 }
-function covers(step: string, role: string): boolean {
-  if (step === role) return true
-  if (!step.endsWith('/**')) return false
-  const prefix = step.slice(0, -3)
-  return role === prefix || role.startsWith(`${prefix}/`)
-}
 
 export const CAPABILITIES = new Set(['claude_code', 'agent_team', 'subagent_claude_code', 'shell'])
 const topKeys = new Set(['contract', 'entry', 'delivery', 'steps', 'notify'])
@@ -109,7 +103,7 @@ export function validateProcess(raw: unknown, path = '<process>'): ProcessDefini
     if (roles.length && run?.kind !== 'skill') throw new ProcessError(`step ${value.id} roles require a skill step`, path)
     const effectiveIsolation = value.isolation ?? 'shared'
     for (const role of roles) {
-      for (const write of role.writes ?? []) if (!writes.some(stepWrite => covers(stepWrite, write))) throw new ProcessError(`role ${role.id} write is not in step writes: ${write}`, path)
+      if (role.writes?.length) throw new ProcessError(`role ${role.id} writes are not enforced; put writes on the step`, path)
       if (role.isolation && role.isolation !== effectiveIsolation) throw new ProcessError(`role ${role.id} isolation must match the step isolation`, path)
     }
     return {
