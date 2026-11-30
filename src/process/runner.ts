@@ -43,12 +43,14 @@ export class ClaudeSkillRunner implements StepExecutor {
       `If blocked, return OUTCOME: blocked. If the work failed, return OUTCOME: failed.`,
     ].join('\n')
     const publishes = /(^|[/-])publish([/-]|$)/.test(skill)
-    const blocked = ['Bash(git push:*)', 'Bash(gh pr merge:*)', 'Bash(gh pr create:*)']
+    const blocked = ['Bash(git merge:*)', 'Bash(gh pr merge:*)']
+    if (!publishes || !context.delivery.push) blocked.push('Bash(git push:*)')
+    if (!publishes || !context.delivery.pr) blocked.push('Bash(gh pr create:*)')
     const argv = [
       '-p', prompt,
       '--output-format', 'json',
       '--permission-mode', 'acceptEdits',
-      ...(!publishes || !context.delivery.push ? ['--disallowedTools', blocked.join(',')] : []),
+      ...(blocked.length ? ['--disallowedTools', blocked.join(',')] : []),
       ...(this.model ? ['--model', this.model] : []),
     ]
     const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
