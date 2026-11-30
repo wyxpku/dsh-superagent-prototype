@@ -8,17 +8,16 @@ import type { RunState } from '../src/process/types.ts'
 
 const state = { id: 'run-1', project: '/tmp', process: '.agents/process.yaml', status: 'done', current: 'finalize', input: 'x', evidence: {}, history: [] } as RunState
 
-test('command notifier sends one JSON event on stdin', async () => {
+test('command notifier resolves only after a large JSON event is written', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'notify-'))
   const output = join(dir, 'event.json')
   const script = join(dir, 'read.sh')
   writeFileSync(script, `#!/bin/sh\ncat > "$1"\n`)
   const notifier = new CommandNotifier(`sh ${script} ${output}`)
-  await notifier.send({ kind: 'done', state: { ...state, project: dir } })
-  for (let i = 0; i < 50; i++) {
-    try { readFileSync(output, 'utf8'); break } catch { await new Promise(resolve => setTimeout(resolve, 20)) }
-  }
-  const parsed = JSON.parse(await readFileSync(output, 'utf8')) as { kind: string; state: { id: string } }
+  const large = 'x'.repeat(128 * 1024)
+  await notifier.send({ kind: 'done', state: { ...state, project: dir, evidence: { output: large } } })
+  const parsed = JSON.parse(readFileSync(output, 'utf8')) as { kind: string; state: { id: string; evidence: { output: string } } }
   assert.equal(parsed.kind, 'done')
   assert.equal(parsed.state.id, 'run-1')
+  assert.equal(parsed.state.evidence.output.length, large.length)
 })

@@ -108,7 +108,7 @@ async function hashFile(path: string): Promise<string | undefined> {
   } catch { return undefined }
 }
 
-/** SHA-256 of a path at HEAD, or null when HEAD has no such regular file. */
+/** SHA-256 of a path at the fresh base commit, or null when that commit has no such regular file. */
 async function hashAtCommit(root: string, commit: string, path: string): Promise<string | null> {
   try {
     const content = await new Promise<Buffer>((resolve, reject) => {
