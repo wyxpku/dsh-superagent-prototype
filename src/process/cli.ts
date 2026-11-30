@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { loadProjectInstructions, InstructionsError } from './loader.ts'
 import { buildPlan, formatPlan } from './plan.ts'
 import { ProcessRuntime } from './runtime.ts'
+import type { ProcessEvent } from './types.ts'
 import { DefaultStepExecutor } from './runner.ts'
 import { GitWorkspaceGuard } from './guard.ts'
 import { defaultStateDir, readRun } from './state.ts'
@@ -45,7 +46,13 @@ async function main(): Promise<number> {
   const allowed = new Set(['--project', '--run', '--outcome', '--input', '--run-id', '--model', '--state-dir', '--json', '--force', '--events'])
   for (const arg of args) if (arg.startsWith('--') && !allowed.has(arg.split('=')[0]!) && arg !== '--help') throw new Error(`unknown argument: ${arg}`)
   const json = args.includes('--json')
-  const events = args.includes('--events') ? (event: { kind: string; state?: { id?: string; current?: string } }) => console.error(JSON.stringify({ kind: event.kind, run: event.state?.id, current: event.state?.current })) : undefined
+  const events = args.includes('--events') ? (event: ProcessEvent) => console.error(JSON.stringify({
+    kind: event.kind,
+    run: event.state.id,
+    current: event.state.current,
+    ...(event.kind === 'wait' ? { step: event.step, ask: event.ask, outcomes: event.outcomes } : {}),
+    ...(event.kind === 'blocked' ? { message: event.message } : {}),
+  })) : undefined
   const stateDir = value(args, '--state-dir') || defaultStateDir()
   if (command === 'dry-run' || command === 'validate') {
     const project = value(args, '--project')

@@ -132,6 +132,7 @@ export interface StepContext {
   roles: TeamRole[]
   input: string
   delivery: ProcessDelivery
+  signal?: AbortSignal
 }
 
 /** Result of one step. `outcome` must match a declared transition or `done`. */

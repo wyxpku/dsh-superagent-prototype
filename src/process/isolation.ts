@@ -1,7 +1,8 @@
 /** Fresh isolation: run one step in a detached git worktree, then copy only its declared outputs back. */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { dirname, join, relative } from 'node:path'
 import { globToRegExp } from './guard.ts'
 
@@ -16,36 +17,55 @@ async function git(root: string, args: string[]): Promise<string> {
 export class FreshWorkspace {
   private created = false
   private base = ''
+  private baseline = new Map<string, string>()
   constructor(
     private readonly root: string,
     private readonly directory: string,
   ) {}
 
-  /** Creates a worktree at HEAD and returns its path. */
+  /** Creates a worktree at HEAD, then overlays the current main-worktree changes so prior steps are visible. */
   async create(): Promise<string> {
     await rm(this.directory, { recursive: true, force: true })
     await mkdir(dirname(this.directory), { recursive: true, mode: 0o700 })
+    await git(this.root, ['worktree', 'prune']).catch(() => '')
     const head = (await git(this.root, ['rev-parse', 'HEAD'])).trim()
     this.base = head
     await git(this.root, ['worktree', 'add', '--detach', this.directory, head])
     this.created = true
+    const status = await git(this.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
+    for (const line of status.split('\0')) {
+      if (!line) continue
+      const path = line.slice(3)
+      if (!path) continue
+      const source = join(this.root, path), target = join(this.directory, path)
+      const hash = await hashFile(source)
+      this.baseline.set(path, hash ?? '')
+      if (hash === undefined) continue
+      await mkdir(dirname(target), { recursive: true })
+      await copyFile(source, target)
+    }
     return this.directory
   }
 
   /** Files changed in the worktree since its base; the worktree starts at HEAD. */
   private async changed(): Promise<string[]> {
-    const base = this.base
     const [diff, status] = await Promise.all([
-      git(this.directory, ['diff', '--name-only', '-z', base]),
+      git(this.directory, ['diff', '--name-only', '-z', this.base]),
       git(this.directory, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
     ])
-    const changed = new Set(diff.split('\0').filter(Boolean))
+    const candidates = new Set(diff.split('\0').filter(Boolean))
     for (const line of status.split('\0')) {
       if (!line) continue
       const path = line.slice(3)
-      if (path) changed.add(path)
+      if (path) candidates.add(path)
     }
-    return [...changed]
+    for (const path of this.baseline.keys()) candidates.add(path)
+    const changed: string[] = []
+    for (const path of candidates) {
+      const now = await hashFile(join(this.directory, path))
+      if ((now ?? '') !== (this.baseline.get(path) ?? '')) changed.push(path)
+    }
+    return changed
   }
 
   /**
@@ -81,4 +101,13 @@ export class FreshWorkspace {
 
   /** Path relative to the main root, for messages. */
   relative(path: string): string { return relative(this.root, path) }
+}
+
+/** SHA-256 of a regular file, or undefined when it is missing or not a regular file. */
+async function hashFile(path: string): Promise<string | undefined> {
+  try {
+    const info = await stat(path)
+    if (!info.isFile()) return undefined
+    return createHash('sha256').update(await readFile(path)).digest('hex')
+  } catch { return undefined }
 }

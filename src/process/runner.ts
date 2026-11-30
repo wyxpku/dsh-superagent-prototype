@@ -13,7 +13,7 @@ export class CommandRunner implements StepExecutor {
   async run(context: StepContext): Promise<StepResult> {
     if (context.step.run?.kind !== 'command') throw new Error('CommandRunner received a non-command step')
     try {
-      const { stdout, stderr } = await run(context.step.run.value, { cwd: this.root, timeout: COMMAND_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 })
+      const { stdout, stderr } = await run(context.step.run.value, { cwd: context.project, timeout: COMMAND_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 })
       return { outcome: 'ok', output: `${stdout}\n${stderr}`.slice(-4000) }
     } catch (error) {
       const output = (error as { stdout?: string; stderr?: string }).stdout || (error as { stderr?: string }).stderr || String(error)
@@ -54,7 +54,7 @@ export class ClaudeSkillRunner implements StepExecutor {
       ...(this.model ? ['--model', this.model] : []),
     ]
     const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-      execFile('claude', argv, { cwd: context.project, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
+      execFile('claude', argv, { cwd: context.project, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, ...(context.signal ? { signal: context.signal } : {}) },
         (error, stdout, stderr) => error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr }))
     })
     let parsed: { result?: unknown; message?: unknown; is_error?: unknown } = {}
@@ -75,10 +75,15 @@ export class ClaudeTeamRunner implements StepExecutor {
   constructor(root: string, model?: string) { this.skill = new ClaudeSkillRunner(root, model) }
   async run(context: StepContext): Promise<StepResult> {
     if (!context.roles.length) return this.skill.run(context)
-    const results = await Promise.all(context.roles.map(role => this.skill.run({
-      ...context,
-      input: `${context.input}\nRole: ${role.id}${role.prompt ? `\n${role.prompt}` : ''}`,
-    })))
+    const controller = new AbortController()
+    const results = await Promise.all(context.roles.map(async (role) => {
+      try {
+        return await this.skill.run({ ...context, signal: controller.signal, input: `${context.input}\nRole: ${role.id}${role.prompt ? `\n${role.prompt}` : ''}` })
+      } catch (error) {
+        controller.abort()
+        throw error
+      }
+    }))
     const outcomes = results.map(result => result.outcome)
     if (outcomes.includes('failed')) return { outcome: 'failed', output: results.map(result => result.output ?? '').join('\n') }
     if (outcomes.includes('blocked')) return { outcome: 'blocked', output: results.map(result => result.output ?? '').join('\n') }
