@@ -4,7 +4,7 @@ import { promisify } from 'node:util'
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { dirname, join, relative } from 'node:path'
-import { globToRegExp } from './guard.ts'
+import { globToRegExp, statusPaths } from './guard.ts'
 
 const run = promisify(execFile)
 
@@ -33,10 +33,7 @@ export class FreshWorkspace {
     await git(this.root, ['worktree', 'add', '--detach', this.directory, head])
     this.created = true
     const status = await git(this.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
-    for (const line of status.split('\0')) {
-      if (!line) continue
-      const path = line.slice(3)
-      if (!path) continue
+    for (const path of statusPaths(status)) {
       const source = join(this.root, path), target = join(this.directory, path)
       const hash = await hashFile(source)
       this.baseline.set(path, hash ?? null)
@@ -54,15 +51,11 @@ export class FreshWorkspace {
   /** Files whose current content differs from the pre-step state; both sides include HEAD and worked changes. */
   private async changed(): Promise<{ path: string; deleted: boolean }[]> {
     const [diff, status] = await Promise.all([
-      git(this.directory, ['diff', '--name-only', '-z', this.base]),
+      git(this.directory, ['diff', '--no-renames', '--name-only', '-z', this.base]),
       git(this.directory, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
     ])
     const candidates = new Set(diff.split('\0').filter(Boolean))
-    for (const line of status.split('\0')) {
-      if (!line) continue
-      const path = line.slice(3)
-      if (path) candidates.add(path)
-    }
+    for (const path of statusPaths(status)) candidates.add(path)
     for (const path of this.baseline.keys()) candidates.add(path)
     const changed: { path: string; deleted: boolean }[] = []
     for (const path of candidates) {

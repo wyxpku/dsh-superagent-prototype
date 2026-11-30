@@ -20,6 +20,21 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`${out}$`)
 }
 
+/** Parses `git status --porcelain -z` paths, consuming the second path of a rename/copy. */
+export function statusPaths(output: string): string[] {
+  const tokens = output.split('\0')
+  const paths: string[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    const line = tokens[i]
+    if (!line || line.length < 4) continue
+    const status = line.slice(0, 2)
+    const path = line.slice(3)
+    if (path) paths.push(path)
+    if (status.startsWith('R') || status.startsWith('C') || status[1] === 'R' || status[1] === 'C') i++
+  }
+  return paths
+}
+
 async function git(root: string, args: string[]): Promise<string> {
   const { stdout } = await run('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
   return stdout
@@ -32,15 +47,11 @@ export class GitWorkspaceGuard implements WorkspaceGuard {
 
   private async changedSince(base: string): Promise<Set<string>> {
     const [diff, status] = await Promise.all([
-      git(this.root, ['diff', '--name-only', '-z', base]),
+      git(this.root, ['diff', '--no-renames', '--name-only', '-z', base]),
       git(this.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
     ])
     const changed = new Set(diff.split('\0').filter(Boolean))
-    for (const line of status.split('\0')) {
-      if (!line) continue
-      const path = line.slice(3)
-      if (path) changed.add(path)
-    }
+    for (const path of statusPaths(status)) changed.add(path)
     return changed
   }
 
