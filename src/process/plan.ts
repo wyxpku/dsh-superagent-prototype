@@ -32,7 +32,7 @@ export function buildPlan(instructions: ProjectInstructions): ProcessPlan {
   }
 }
 
-/** Human-readable dry-run output. */
+/** Human-readable plan output. */
 export function formatPlan(plan: ProcessPlan): string {
   const lines = [
     `project: ${plan.project}`,

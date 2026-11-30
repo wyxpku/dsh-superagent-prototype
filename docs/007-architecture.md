@@ -361,8 +361,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/process/types.ts` | The `superagent.process/v1` types: steps, waits, delivery, instructions, plans |
 | `src/process/loader.ts` | Loads `AGENTS.md` and its repository-local references, skips work notes, and finds exactly one process definition |
 | `src/process/contract.ts` | Validates the process contract: entry, step graph, waits, writes, delivery, unreachable steps |
-| `src/process/plan.ts` | Builds and formats a read-only dry-run plan |
-| `src/process/cli.ts` | `superagent-process dry-run/validate/run/resume/status`; dry-run never executes a step |
+| `src/process/plan.ts` | Builds and formats a read-only plan |
+| `src/process/cli.ts` | `superagent-process validate/run/resume/retry/status`; validate never executes a step |
 | `src/process/index.ts` | Re-exports the process loader, validator, planner and types |
 | `src/process/state.ts` | Durable run state outside the project: atomic write, read, list, new run id |
 | `src/process/evidence.ts` | Per-run evidence files (`<state-dir>/<run-id>/<key>.json`, 0600) |
@@ -450,11 +450,11 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/cards.spec.ts` | The rules the built-in text must state, file by file |
 | `tests/model-surface.spec.ts` | Everything models read: tools, prompts, skills and inputs, checked against the tool schemas, the execution environment and the glossary, within a size budget per role |
 | `tests/deployment.spec.ts`, `tests/environment.spec.ts`, `tests/index.spec.ts` | The plugin configuration and setup, the agent's process environment, the plugin entry |
-| `tests/process.spec.ts` | Process instructions loading, contract validation, unreachable steps and dry-run plans |
+| `tests/process.spec.ts` | Process instructions loading, contract validation, unreachable steps and plans |
 | `tests/process-runtime.spec.ts` | Step loop, wait/resume, evidence and write-scope blocking with fake executors |
 | `tests/process-guard.spec.ts` | Git write guard: clean start, per-step baseline, commits, untracked/read-only paths and glob matching |
 | `tests/process-runner.spec.ts` | Fake Claude: outcome parsing, missing OUTCOME, is_error, unexpected outcome; command ok/failed |
-| `tests/process-tool.spec.ts` | `orchestrator_process` worker tool loads the ticket project and returns the dry-run plan |
+| `tests/process-tool.spec.ts` | `orchestrator_process` worker tool loads the ticket project and returns the plan |
 | `tests/process-notify.spec.ts` | `CommandNotifier` sends one JSON event to a project command |
 | `tests/process-watch.spec.ts` | `ProcessWatcher` delivers ticket-tagged wait/done states once |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** CLI for the project-agnostic runtime: dry-run, run, resume, status. Merge is never allowed; push/PR only through a publish-authorized skill. */
+/** CLI for the project-agnostic runtime: validate, run, resume, retry, status. Merge is never allowed; push/PR only through a publish-authorized skill. */
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { loadProjectInstructions, InstructionsError } from './loader.ts'
@@ -40,10 +40,10 @@ function printState(state: Awaited<ReturnType<ProcessRuntime['start']>>['state']
 async function main(): Promise<number> {
   const args = process.argv.slice(2)
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
-    console.log('usage: superagent-process dry-run --project <root> [--json]\n       superagent-process validate --project <root>\n       superagent-process run --project <root> --input <text> [--run-id <id>] [--json] [--events] [--model <id>]\n       superagent-process resume --run <id> --outcome <outcome> [--json]\n       superagent-process status --run <id> [--json]\n       superagent-process retry --run <id> [--force] [--json]')
+    console.log('usage: superagent-process validate --project <root> [--json]\n       superagent-process run --project <root> --input <text> [--run-id <id>] [--json] [--events] [--model <id>]\n       superagent-process resume --run <id> --outcome <outcome> [--json]\n       superagent-process status --run <id> [--json]\n       superagent-process retry --run <id> [--force] [--json]')
     return 0
   }
-  const command = args[0] && !args[0].startsWith('--') ? args[0] : 'dry-run'
+  const command = args[0] && !args[0].startsWith('--') ? args[0] : 'validate'
   const allowed = new Set(['--project', '--run', '--outcome', '--input', '--run-id', '--model', '--state-dir', '--json', '--force', '--events', '--notify', '--ticket'])
   for (const arg of args) if (arg.startsWith('--') && !allowed.has(arg.split('=')[0]!) && arg !== '--help') throw new Error(`unknown argument: ${arg}`)
   const json = args.includes('--json')
@@ -59,7 +59,7 @@ async function main(): Promise<number> {
     if (notifier) await new CommandNotifier(notifier).send(event)
   } : undefined
   const stateDir = value(args, '--state-dir') || defaultStateDir()
-  if (command === 'dry-run' || command === 'validate') {
+  if (command === 'validate') {
     const project = value(args, '--project')
     if (!project) throw new Error('--project is required')
     const instructions = await loadProjectInstructions(realpathSync(resolve(project)))

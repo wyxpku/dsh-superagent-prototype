@@ -18,7 +18,7 @@ function fixture(): string {
   return root
 }
 
-test('orchestrator_process dry-runs the ticket project', async () => {
+test('orchestrator_process validates the ticket project', async () => {
   const root = fixture()
   execFileSync('git', ['-C', root, 'init', '-q'])
   execFileSync('git', ['-C', root, 'config', 'user.email', 't@e.com'])
@@ -29,8 +29,8 @@ test('orchestrator_process dry-runs the ticket project', async () => {
   const host = { github: { deployment: { github: { login: 'bot' } } } } as unknown as ExecutorToolsHost
   const tool = executorTools(host, ticket).find(item => item.name === 'orchestrator_process')
   assert.ok(tool)
-  const result = await tool.execute({ op: 'dry-run', project: root }, new AbortController().signal) as { entry: string; steps: unknown[] }
+  const result = await tool.execute({ op: 'validate', project: root }, new AbortController().signal) as { entry: string; steps: unknown[] }
   assert.equal(result.entry, 'only')
   assert.equal(result.steps.length, 2)
-  await assert.rejects(() => tool.execute({ op: 'dry-run', project: '/etc' }, new AbortController().signal), /inside the ticket execution directory/)
+  await assert.rejects(() => tool.execute({ op: 'validate', project: '/etc' }, new AbortController().signal), /inside the ticket execution directory/)
 })

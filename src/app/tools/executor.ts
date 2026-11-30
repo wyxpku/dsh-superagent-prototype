@@ -30,9 +30,9 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
   return [
     tool({
       name: 'orchestrator_process',
-      description: 'Dry-run or validate the project-defined process contract for this ticket, or read a run status. Read-only: it never executes a step, writes a file, pushes, or merges.',
+      description: 'Validate the project-defined process contract for this ticket and return its plan, or read a run status. Read-only: it never executes a step, writes a file, pushes, or merges.',
       schema: z.object({
-        op: z.enum(['dry-run', 'validate', 'status']).default('dry-run').describe('dry-run returns the plan; validate only checks the contract; status reads a run.'),
+        op: z.enum(['validate', 'status']).default('validate').describe('validate checks the contract and returns the plan; status reads a run.'),
         project: z.string().optional().describe('Project root inside the ticket execution directory; omit to use that directory.'),
         run_id: z.string().optional().describe('status: the run id returned by the CLI start.'),
       }).strict(),

@@ -44,7 +44,7 @@ function inside(root: string, from: string, target: string): string {
   return absolute
 }
 
-/** Reads HEAD when git metadata exists; the dry-run still works without git. */
+/** Reads HEAD when git metadata exists; validation still works without git. */
 function headCommit(root: string): string | undefined {
   try {
     return execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined

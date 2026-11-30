@@ -69,7 +69,7 @@ export interface ProjectInstructions {
   processHash: string
 }
 
-/** One step in a dry-run plan. */
+/** One step in a plan. */
 export interface PlanStep {
   id: string
   kind: 'run' | 'wait'
