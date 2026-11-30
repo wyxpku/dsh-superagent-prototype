@@ -33,9 +33,4 @@ test('orchestrator_process dry-runs the ticket project', async () => {
   assert.equal(result.entry, 'only')
   assert.equal(result.steps.length, 2)
   await assert.rejects(() => tool.execute({ op: 'dry-run', project: '/etc' }, new AbortController().signal), /inside the ticket execution directory/)
-  const started = await tool.execute({ op: 'start', input: 'do it', run_id: 'tool-run' }, new AbortController().signal) as { status: string; pending?: { step: string } }
-  assert.equal(started.status, 'waiting')
-  assert.equal(started.pending?.step, 'gate')
-  const resumed = await tool.execute({ op: 'resume', run_id: 'tool-run', outcome: 'approved' }, new AbortController().signal) as { status: string }
-  assert.equal(resumed.status, 'done')
 })

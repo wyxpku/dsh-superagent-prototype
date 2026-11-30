@@ -118,6 +118,17 @@ test('write violation rolls back', async () => {
   assert.equal(result.state.status, 'blocked')
   assert.equal(rolledBack, true)
 })
+test('resume refuses a changed process definition', async () => {
+  const root = fixture(process)
+  const firstInstructions = await loadProjectInstructions(root)
+  const stateDir = join(root, 'state')
+  const runtime = new ProcessRuntime(firstInstructions, new FakeExecutor({ classify: { outcome: 'complex' } }), undefined, stateDir)
+  await runtime.start('fix bug', 'run-hash')
+  writeFileSync(join(root, '.agents/process.yaml'), `${process}\n# changed\n`)
+  const nextInstructions = await loadProjectInstructions(root)
+  const next = new ProcessRuntime(nextInstructions, new FakeExecutor({}), undefined, stateDir)
+  await assert.rejects(() => next.resume('run-hash', 'approved'), /process definition changed/)
+})
 test('retry re-runs the failed step', async () => {
   const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    writes: []\n    next: done\n`)
   const instructions = await loadProjectInstructions(root)

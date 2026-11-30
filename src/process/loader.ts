@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
 import { parse as parseYaml } from 'yaml'
 import { validateProcess } from './contract.ts'
 import type { InstructionFile, ProcessDefinition, ProjectInstructions } from './types.ts'
@@ -127,5 +128,6 @@ export async function loadProjectInstructions(rootInput: string): Promise<Projec
     files,
     process: found.definition,
     processPath: relative(root, found.path),
+    processHash: createHash('sha256').update(found.definition ? readFileSync(found.path) : '').digest('hex'),
   }
 }

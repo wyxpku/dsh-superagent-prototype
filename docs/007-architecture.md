@@ -536,7 +536,7 @@ Each Executor has seven application tools:
 
 | Tool | Purpose |
 | --- | --- |
-| `orchestrator_process` | Dry-run/validate/start/resume/status the project process contract inside the ticket directory |
+| `orchestrator_process` | Dry-run/validate/status the project process contract; never executes a step |
 | `orchestrator_read` | Read resources available to its own Ticket |
 | `orchestrator_ack` | Acknowledge a request |
 | `orchestrator_report` | Report progress or an outcome, binding a pull request under the pull-request rules |

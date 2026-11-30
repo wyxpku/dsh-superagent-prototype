@@ -11,9 +11,6 @@ import type { Store } from '../store.ts'
 import { reportRelay, threadFollowedNotice } from '../notices.ts'
 import { buildPlan } from '../../process/plan.ts'
 import { loadProjectInstructions } from '../../process/loader.ts'
-import { ProcessRuntime } from '../../process/runtime.ts'
-import { DefaultStepExecutor } from '../../process/runner.ts'
-import { GitWorkspaceGuard } from '../../process/guard.ts'
 import { defaultStateDir, readRun } from '../../process/state.ts'
 import type { Sessions } from '../sessions.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
@@ -33,47 +30,28 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
   return [
     tool({
       name: 'orchestrator_process',
-      description: 'Dry-run and validate the project-defined process contract for this ticket\'s project. Read-only: it loads AGENTS.md and the exactly one superagent.process/v1 definition and returns the plan; it never executes a step, writes a file, pushes, or merges.',
+      description: 'Dry-run or validate the project-defined process contract for this ticket, or read a run status. Read-only: it never executes a step, writes a file, pushes, or merges.',
       schema: z.object({
-        op: z.enum(['dry-run', 'validate', 'start', 'resume', 'status']).default('dry-run').describe('dry-run/validate are read-only; start runs until a wait or terminal state; resume answers a wait; status reads a run.'),
+        op: z.enum(['dry-run', 'validate', 'status']).default('dry-run').describe('dry-run returns the plan; validate only checks the contract; status reads a run.'),
         project: z.string().optional().describe('Project root inside the ticket execution directory; omit to use that directory.'),
-        input: z.string().optional().describe('start: the task input injected into the first step.'),
-        run_id: z.string().optional().describe('resume/status: the run id returned by start.'),
-        outcome: z.string().optional().describe('resume: one declared wait outcome.'),
-        model: z.string().optional().describe('start/resume: optional Claude model id.'),
+        run_id: z.string().optional().describe('status: the run id returned by the CLI start.'),
       }).strict(),
       execute: async args => {
-        const base = realpathSync(ticket.execution?.directory ?? process.env.DSH_SUPERAGENT_DIR ?? '')
-        if (!base) throw new Error('no ticket execution directory')
+        const directory = ticket.execution?.directory ?? process.env.DSH_SUPERAGENT_DIR
+        if (!directory) throw new Error('no ticket execution directory')
+        const base = realpathSync(directory)
         const root = realpathSync(args.project ? resolve(base, args.project) : base)
         const rel = relative(base, root)
         if (rel.startsWith('..')) throw new Error('project must be inside the ticket execution directory')
-        const stateDir = defaultStateDir()
-        if (args.op === 'dry-run' || args.op === 'validate') {
-          const instructions = await loadProjectInstructions(root)
-          return { op: args.op, ...buildPlan(instructions) }
-        }
         if (args.op === 'status') {
-          if (!args.run_id) throw new Error('status needs run_id')
-          const state = await readRun(stateDir, args.run_id)
+          if (!args.run_id || !/^[A-Za-z0-9._-]+$/.test(args.run_id)) throw new Error('status needs a valid run_id')
+          const state = await readRun(defaultStateDir(), args.run_id)
           if (!state) throw new Error(`run not found: ${args.run_id}`)
-          if (!state.project.startsWith(`${base}/`) && state.project !== base) throw new Error('run belongs to another ticket')
+          if (state.project !== base && !state.project.startsWith(`${base}/`)) throw new Error('run belongs to another ticket')
           return state
         }
-        if (args.op === 'resume') {
-          if (!args.run_id || !args.outcome) throw new Error('resume needs run_id and outcome')
-          const existing = await readRun(stateDir, args.run_id)
-          if (!existing) throw new Error(`run not found: ${args.run_id}`)
-          const project = existing.project
-          if (project !== base && !project.startsWith(`${base}/`)) throw new Error('run belongs to another ticket')
-          const instructions = await loadProjectInstructions(project)
-          const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(project, args.model), new GitWorkspaceGuard(project, existing.base), stateDir)
-          return (await runtime.resume(args.run_id, args.outcome)).state
-        }
-        if (!args.input) throw new Error('start needs input')
         const instructions = await loadProjectInstructions(root)
-        const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(root, args.model), new GitWorkspaceGuard(root), stateDir)
-        return (await runtime.start(args.input, args.run_id)).state
+        return { op: args.op, ...buildPlan(instructions) }
       },
     }),
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',

@@ -44,6 +44,7 @@ export class ProcessRuntime {
       project: this.instructions.root,
       ...(this.instructions.commit ? { commit: this.instructions.commit } : {}),
       process: this.instructions.processPath,
+      processHash: this.instructions.processHash,
       status: 'running',
       current: this.instructions.process.entry,
       input,
@@ -62,6 +63,7 @@ export class ProcessRuntime {
   private async resumeLocked(id: string, outcome: string): Promise<AdvanceResult> {
     const state = await readRun(this.stateDir, id)
     if (!state) throw new Error(`run not found: ${id}`)
+    if (state.processHash && state.processHash !== this.instructions.processHash) throw new Error('process definition changed since the run started')
     if (state.status !== 'waiting' || !state.pending) throw new Error(`run is not waiting: ${state.status}`)
     if (!state.pending.outcomes.includes(outcome)) throw new Error(`outcome ${outcome} is not one of ${state.pending.outcomes.join(', ')}`)
     state.evidence[state.pending.record] = outcome
@@ -85,6 +87,7 @@ export class ProcessRuntime {
     try {
       const state = await readRun(this.stateDir, id)
       if (!state) throw new Error(`run not found: ${id}`)
+      if (state.processHash && state.processHash !== this.instructions.processHash) throw new Error('process definition changed since the run started')
       if (state.status === 'waiting') throw new Error('run is waiting; use resume')
       if (state.status === 'running' && !force) throw new Error('run is running; pass force to retry the current step')
       if (state.status === 'done') throw new Error('run is already done')
@@ -143,6 +146,12 @@ export class ProcessRuntime {
           delivery: this.instructions.process.delivery,
         })
       } catch (error) {
+        if (before && this.guard) {
+          try {
+            const violations = await this.guard.verify(before, step.writes)
+            if (violations.length) await this.guard.rollback?.(violations)
+          } catch { /* keep the original failure */ }
+        }
         return this.terminate(state, 'failed', error instanceof Error ? error.message : String(error))
       }
       try {

@@ -57,6 +57,7 @@ export interface ProjectInstructions {
   files: InstructionFile[]
   process: ProcessDefinition
   processPath: string
+  processHash: string
 }
 
 /** One step in a dry-run plan. */
@@ -99,6 +100,7 @@ export interface RunState {
   commit?: string
   base?: string
   process: string
+  processHash?: string
   status: RunStatus
   current: string
   input: string
