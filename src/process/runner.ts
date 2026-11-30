@@ -64,20 +64,42 @@ export class ClaudeSkillRunner implements StepExecutor {
     const matches = [...text.matchAll(/OUTCOME:\s*([^\s]+)/gi)]
     if (!matches.length) throw new Error(`skill ${skill} did not return OUTCOME`)
     const outcome = matches.at(-1)![1]!.toLowerCase()
-    if (context.outcomes.length && !context.outcomes.includes(outcome)) throw new Error(`skill ${skill} returned unexpected outcome: ${outcome}`)
+    if (context.outcomes.length && !context.outcomes.includes(outcome) && outcome !== 'blocked' && outcome !== 'failed') throw new Error(`skill ${skill} returned unexpected outcome: ${outcome}`)
     return { outcome, output: `${text}\n${stderr}`.slice(-4000) }
   }
 }
 
-/** Runs command steps with the shell and skill steps with Claude Code. */
+/** Runs a step's role slots as parallel Claude Code subagents; roles are opaque project ids. */
+export class ClaudeTeamRunner implements StepExecutor {
+  private readonly skill: ClaudeSkillRunner
+  constructor(root: string, model?: string) { this.skill = new ClaudeSkillRunner(root, model) }
+  async run(context: StepContext): Promise<StepResult> {
+    if (!context.roles.length) return this.skill.run(context)
+    const results = await Promise.all(context.roles.map(role => this.skill.run({
+      ...context,
+      input: `${context.input}\nRole: ${role.id}${role.prompt ? `\n${role.prompt}` : ''}`,
+    })))
+    const outcomes = results.map(result => result.outcome)
+    if (outcomes.includes('failed')) return { outcome: 'failed', output: results.map(result => result.output ?? '').join('\n') }
+    if (outcomes.includes('blocked')) return { outcome: 'blocked', output: results.map(result => result.output ?? '').join('\n') }
+    const unique = new Set(outcomes)
+    if (unique.size !== 1) throw new Error(`team roles returned inconsistent outcomes: ${outcomes.join(', ')}`)
+    return { outcome: outcomes[0]!, output: results.map(result => result.output ?? '').join('\n') }
+  }
+}
+
+/** Runs command steps with the shell and skill steps with Claude Code (team roles parallel). */
 export class DefaultStepExecutor implements StepExecutor {
   private readonly command: CommandRunner
   private readonly skill: ClaudeSkillRunner
+  private readonly team: ClaudeTeamRunner
   constructor(root: string, model?: string) {
     this.command = new CommandRunner(root)
     this.skill = new ClaudeSkillRunner(root, model)
+    this.team = new ClaudeTeamRunner(root, model)
   }
   run(context: StepContext): Promise<StepResult> {
-    return context.step.run?.kind === 'command' ? this.command.run(context) : this.skill.run(context)
+    if (context.step.run?.kind === 'command') return this.command.run(context)
+    return context.roles.length ? this.team.run(context) : this.skill.run(context)
   }
 }

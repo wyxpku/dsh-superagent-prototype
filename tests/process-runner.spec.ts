@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { ClaudeSkillRunner, CommandRunner } from '../src/process/runner.ts'
+import { ClaudeSkillRunner, ClaudeTeamRunner, CommandRunner } from '../src/process/runner.ts'
 import type { StepContext } from '../src/process/types.ts'
 
 function context(outcomes: string[], writes: string[] = []): StepContext {
   return {
     project: tmpdir(), commit: undefined, process: '.agents/process.yaml', files: [], runId: 'run-1',
     step: { id: 'classify', run: { kind: 'skill', value: 'skills/triage' }, needs: [], writes, produces: [], next: outcomes.map(on => ({ on, goto: 'done' })) },
-    evidence: {}, outcomes, input: 'fix the bug', delivery: { push: false, pr: false },
+    evidence: {}, outcomes, roles: [], input: 'fix the bug', delivery: { push: false, pr: false },
   }
 }
 function fakeClaude(script: string): { restore: () => void; dir: string } {
@@ -54,14 +54,22 @@ test('disallowed tools follow delivery and skill', async () => {
     assert.doesNotMatch(args, /Bash\(git push:\*\)/)
   } finally { fake.restore() }
 })
+test('team roles run as parallel subagents', async () => {
+  const fake = fakeClaude(`printf '%s' '{"result":"OUTCOME: done"}'`)
+  try {
+    const ctx: StepContext = { ...context(['done']), roles: [{ id: 'reviewer', prompt: 'Review the change.' }, { id: 'tester', prompt: 'Test the change.' }] }
+    const result = await new ClaudeTeamRunner(tmpdir()).run(ctx)
+    assert.equal(result.outcome, 'done')
+  } finally { fake.restore() }
+})
 test('non-zero claude exit fails closed', async () => {
   const fake = fakeClaude('exit 1')
   try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex']))) }
   finally { fake.restore() }
 })
-test('OUTCOME: failed fails closed', async () => {
+test('OUTCOME: failed is returned for the runtime to handle', async () => {
   const fake = fakeClaude(`printf '%s' '{"result":"OUTCOME: failed"}'`)
-  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /unexpected outcome/) }
+  try { assert.equal((await new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex']))).outcome, 'failed') }
   finally { fake.restore() }
 })
 test('command runner reports ok and failed', async () => {

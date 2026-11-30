@@ -17,12 +17,21 @@ export interface NextOn {
   goto: string
 }
 
+/** One role slot of an `agent_team` step; role ids are project-defined strings. */
+export interface TeamRole {
+  id: string
+  prompt?: string
+  isolation?: 'fresh' | 'shared'
+  writes?: string[]
+}
+
 /** One contract step. `run` and `wait` are mutually exclusive. */
 export interface ProcessStep {
   id: string
   run?: StepRun
   wait?: StepWait
   needs: string[]
+  roles?: TeamRole[]
   isolation?: 'fresh' | 'shared'
   writes: string[]
   produces: string[]
@@ -120,6 +129,7 @@ export interface StepContext {
   step: ProcessStep
   evidence: Record<string, string>
   outcomes: string[]
+  roles: TeamRole[]
   input: string
   delivery: ProcessDelivery
 }

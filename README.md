@@ -55,7 +55,7 @@ The worker tool `orchestrator_process` exposes `dry-run`, `validate` and `status
 
 `command:` steps run the project command; `skill:` steps invoke Claude Code with the project instructions, the task input and the skill path. A skill reports its result on the last line as `OUTCOME: <token>`; a missing outcome, `is_error`, a non-zero exit or a timeout fails the run closed. `writes` is checked from the base HEAD and `git status`; a read-only step that changes files is blocked and only the violating paths are restored to the base; allowed output and human edits stay. State defaults to `$XDG_STATE_HOME/dsh-superagent/process` (or `~/.cache/dsh-superagent/process`).
 
-`needs` is validated, `produces` is checked after a successful transition, and `wait`/`done`/`blocked` events are emitted. `isolation` is informational; `agent_team` is delegated to Claude Code rather than a separate executor. A crash leaves the run `running`; there is no automatic retry.
+`needs` is validated, `produces` is checked after a successful transition, and `wait`/`done`/`blocked` events are emitted. An `agent_team` step with `roles` runs one Claude Code subagent per role in parallel; `isolation` is still informational. A crash leaves the run `running`; use `retry --force` explicitly.
 
 
 ## License

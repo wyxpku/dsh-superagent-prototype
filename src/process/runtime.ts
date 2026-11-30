@@ -142,6 +142,7 @@ export class ProcessRuntime {
           step,
           evidence: state.evidence,
           outcomes: typeof step.next === 'string' ? [] : step.next.map(item => item.on),
+          roles: step.roles ?? [],
           input: state.input,
           delivery: this.instructions.process.delivery,
         })

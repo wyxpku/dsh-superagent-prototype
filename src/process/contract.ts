@@ -9,9 +9,23 @@ export class ProcessError extends Error {
   }
 }
 
+export function parseRoles(value: unknown, path: string): import('./types.ts').TeamRole[] {
+  if (!Array.isArray(value)) throw new ProcessError('roles must be an array', path)
+  const ids = new Set<string>()
+  return value.map((item) => {
+    if (!isRecord(item)) throw new ProcessError('each role must be an object', path)
+    if (typeof item.id !== 'string' || !item.id) throw new ProcessError('role.id must be a non-empty string', path)
+    if (ids.has(item.id)) throw new ProcessError(`duplicate role id: ${item.id}`, path)
+    ids.add(item.id)
+    if (item.prompt !== undefined && typeof item.prompt !== 'string') throw new ProcessError('role.prompt must be a string', path)
+    if (item.isolation !== undefined && item.isolation !== 'fresh' && item.isolation !== 'shared') throw new ProcessError('role.isolation must be fresh or shared', path)
+    const writes = item.writes === undefined ? [] : strings(item.writes, 'role.writes', path)
+    return { id: item.id, ...(typeof item.prompt === 'string' ? { prompt: item.prompt } : {}), ...(item.isolation === 'fresh' || item.isolation === 'shared' ? { isolation: item.isolation } : {}), ...(writes.length ? { writes } : {}) }
+  })
+}
 export const CAPABILITIES = new Set(['claude_code', 'agent_team', 'subagent_claude_code', 'shell'])
 const topKeys = new Set(['contract', 'entry', 'delivery', 'steps', 'notify'])
-const stepKeys = new Set(['id', 'run', 'wait', 'needs', 'isolation', 'writes', 'produces', 'next'])
+const stepKeys = new Set(['id', 'run', 'wait', 'needs', 'roles', 'isolation', 'writes', 'produces', 'next'])
 const reserved = new Set(['done', 'blocked'])
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const strings = (value: unknown, field: string, path: string): string[] => {
@@ -79,6 +93,7 @@ export function validateProcess(raw: unknown, path = '<process>'): ProcessDefini
     if (hasRun === hasWait) throw new ProcessError(`step ${value.id} must have exactly one of run/wait`, path)
     const needs = value.needs === undefined ? [] : strings(value.needs, 'needs', path)
     for (const need of needs) if (!CAPABILITIES.has(need)) throw new ProcessError(`step ${value.id} needs unknown capability: ${need}`, path)
+    const roles = value.roles === undefined ? [] : parseRoles(value.roles, path)
     if (value.isolation !== undefined && value.isolation !== 'fresh' && value.isolation !== 'shared') throw new ProcessError(`step ${value.id} isolation must be fresh or shared`, path)
     const writes = value.writes === undefined ? [] : strings(value.writes, `step ${value.id} writes`, path)
     if (hasRun && value.writes === undefined) throw new ProcessError(`step ${value.id} writes must be a non-empty string array`, path)
@@ -87,6 +102,7 @@ export function validateProcess(raw: unknown, path = '<process>'): ProcessDefini
       id: value.id,
       ...(hasRun ? { run: parseRun(value.run, path) } : { wait: parseWait(value.wait, path) }),
       needs,
+      ...(roles.length ? { roles } : {}),
       ...(value.isolation === 'fresh' || value.isolation === 'shared' ? { isolation: value.isolation } : {}),
       writes,
       produces,
