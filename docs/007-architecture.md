@@ -368,6 +368,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/process/evidence.ts` | Per-run evidence files (`<state-dir>/<run-id>/<key>.json`, 0600) |
 | `src/process/isolation.ts` | `isolation: fresh`: detached worktree per step, copy declared writes back |
 | `src/process/notify.ts` | `CommandNotifier`: sends each wait/done/blocked event as JSON to a project-supplied command |
+| `src/app/process-watch.ts` | Watches ticket-tagged process runs and notifies the orchestrator on wait/done/blocked |
 | `src/process/guard.ts` | Git write-scope guard: clean start, base HEAD, scoped rollback of violating paths, glob matching |
 | `src/process/runner.ts` | `CommandRunner`, `ClaudeSkillRunner`, and `ClaudeTeamRunner` for parallel role subagents |
 | `src/process/runtime.ts` | `ProcessRuntime`: step loop, wait/resume, evidence, history, terminal states |
@@ -455,6 +456,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/process-runner.spec.ts` | Fake Claude: outcome parsing, missing OUTCOME, is_error, unexpected outcome; command ok/failed |
 | `tests/process-tool.spec.ts` | `orchestrator_process` worker tool loads the ticket project and returns the dry-run plan |
 | `tests/process-notify.spec.ts` | `CommandNotifier` sends one JSON event to a project command |
+| `tests/process-watch.spec.ts` | `ProcessWatcher` delivers ticket-tagged wait/done states once |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |
 | `tests/client.spec.tsx`, `tests/navigation.spec.ts`, `tests/controls.spec.tsx` | The client plugin's registration and polling, Session navigation and route memory, the local controls, and the panel's imports, which have no cycle |
 | `tests/panel-overview.spec.tsx`, `panel-source.spec.tsx`, `panel-trigger.spec.tsx`, `panel-eval.spec.tsx`, `panel-execution.spec.tsx` | Each page of the panel, against a fake management API answered by route |

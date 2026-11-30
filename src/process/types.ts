@@ -112,6 +112,7 @@ export interface RunState {
   base?: string
   process: string
   processHash?: string
+  ticket?: string
   status: RunStatus
   current: string
   input: string

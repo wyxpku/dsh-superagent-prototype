@@ -34,19 +34,20 @@ export class ProcessRuntime {
   }
 
   /** Starts a new run and advances until a wait or a terminal state. */
-  async start(input: string, id = newRunId()): Promise<AdvanceResult> {
+  async start(input: string, id = newRunId(), ticket?: string): Promise<AdvanceResult> {
     if (!/^[A-Za-z0-9._-]+$/.test(id)) throw new Error('invalid run id')
     const release = this.lock()
-    try { return await this.startLocked(input, id) } finally { release() }
+    try { return await this.startLocked(input, id, ticket) } finally { release() }
   }
 
-  private async startLocked(input: string, id: string): Promise<AdvanceResult> {
+  private async startLocked(input: string, id: string, ticket?: string): Promise<AdvanceResult> {
     const state: RunState = {
       id,
       project: this.instructions.root,
       ...(this.instructions.commit ? { commit: this.instructions.commit } : {}),
       process: this.instructions.processPath,
       processHash: this.instructions.processHash,
+      ...(ticket ? { ticket } : {}),
       status: 'running',
       current: this.instructions.process.entry,
       input,

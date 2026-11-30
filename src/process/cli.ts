@@ -44,7 +44,7 @@ async function main(): Promise<number> {
     return 0
   }
   const command = args[0] && !args[0].startsWith('--') ? args[0] : 'dry-run'
-  const allowed = new Set(['--project', '--run', '--outcome', '--input', '--run-id', '--model', '--state-dir', '--json', '--force', '--events', '--notify'])
+  const allowed = new Set(['--project', '--run', '--outcome', '--input', '--run-id', '--model', '--state-dir', '--json', '--force', '--events', '--notify', '--ticket'])
   for (const arg of args) if (arg.startsWith('--') && !allowed.has(arg.split('=')[0]!) && arg !== '--help') throw new Error(`unknown argument: ${arg}`)
   const json = args.includes('--json')
   const notifier = value(args, '--notify')
@@ -105,6 +105,7 @@ async function main(): Promise<number> {
     const instructions = await loadProjectInstructions(root)
     const input = value(args, '--input')
     if (!input) throw new Error('--input is required for run')
+    const ticket = value(args, '--ticket') ?? process.env.DSH_SUPERAGENT_TICKET
     const runId = value(args, '--run-id')
     if (runId && !/^[A-Za-z0-9._-]+$/.test(runId)) throw new Error('--run-id may contain only letters, digits, dot, underscore and hyphen')
     if (runId && await readRun(stateDir, runId)) throw new Error(`run already exists: ${runId}`)
