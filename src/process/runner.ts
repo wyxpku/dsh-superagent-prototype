@@ -76,7 +76,7 @@ export class ClaudeTeamRunner implements StepExecutor {
   async run(context: StepContext): Promise<StepResult> {
     if (!context.roles.length) return this.skill.run(context)
     const controller = new AbortController()
-    const results = await Promise.all(context.roles.map(async (role) => {
+    const settled = await Promise.allSettled(context.roles.map(async (role) => {
       try {
         return await this.skill.run({ ...context, signal: controller.signal, input: `${context.input}\nRole: ${role.id}${role.prompt ? `\n${role.prompt}` : ''}` })
       } catch (error) {
@@ -84,6 +84,9 @@ export class ClaudeTeamRunner implements StepExecutor {
         throw error
       }
     }))
+    const rejected = settled.find((item): item is PromiseRejectedResult => item.status === 'rejected')
+    if (rejected) throw rejected.reason
+    const results = settled.map(item => (item as PromiseFulfilledResult<StepResult>).value)
     const outcomes = results.map(result => result.outcome)
     if (outcomes.includes('failed')) return { outcome: 'failed', output: results.map(result => result.output ?? '').join('\n') }
     if (outcomes.includes('blocked')) return { outcome: 'blocked', output: results.map(result => result.output ?? '').join('\n') }

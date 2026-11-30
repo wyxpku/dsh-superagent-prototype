@@ -161,3 +161,6 @@ export type ProcessEvent =
   | { kind: 'wait'; state: RunState; step: string; ask: string; outcomes: string[] }
   | { kind: 'done'; state: RunState }
   | { kind: 'blocked'; state: RunState; message: string }
+
+/** Event consumer; may be async because a notification sink can wait. */
+export type ProcessEventListener = (event: ProcessEvent) => void | Promise<void>

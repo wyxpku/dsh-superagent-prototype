@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ClaudeSkillRunner, ClaudeTeamRunner, CommandRunner } from '../src/process/runner.ts'
@@ -62,13 +62,13 @@ test('team roles run as parallel subagents', async () => {
     assert.equal(result.outcome, 'done')
   } finally { fake.restore() }
 })
-test('a failed team role aborts its siblings', async () => {
-  const fake = fakeClaude(`if printf '%s' "$*" | grep -q 'Role: bad'; then sleep 1; exit 1; fi; sleep 10; printf '%s' '{"result":"OUTCOME: done"}'`)
+test('a failed team role aborts its siblings before they write', async () => {
+  const fake = fakeClaude(`if printf '%s' "$*" | grep -q 'Role: bad'; then sleep 0.2; exit 1; fi; sleep 2; echo late > "$(dirname "$0")/slow-marker"; printf '%s' '{"result":"OUTCOME: done"}'`)
   try {
     const ctx: StepContext = { ...context(['done']), roles: [{ id: 'bad' }, { id: 'slow' }] }
-    const start = Date.now()
     await assert.rejects(() => new ClaudeTeamRunner(tmpdir()).run(ctx))
-    assert.ok(Date.now() - start < 6000, 'sibling role should be aborted')
+    await new Promise(resolve => setTimeout(resolve, 3000))
+    assert.equal(existsSync(join(fake.dir, 'slow-marker')), false)
   } finally { fake.restore() }
 })
 test('non-zero claude exit fails closed', async () => {

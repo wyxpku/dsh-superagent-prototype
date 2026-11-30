@@ -92,7 +92,7 @@ test('emits wait/done events and writes evidence files', async () => {
   const instructions = await loadProjectInstructions(root)
   const events: string[] = []
   const stateDir = join(root, 'state')
-  const runtime = new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), undefined, stateDir, event => events.push(event.kind))
+  const runtime = new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), undefined, stateDir, event => { events.push(event.kind) })
   const result = await runtime.start('fix bug', 'run-events')
   assert.equal(result.state.status, 'done')
   assert.deepEqual(events, ['done'])
@@ -173,6 +173,18 @@ test('fresh isolation keeps a deletion made before the step', async () => {
   assert.equal(result.state.status, 'done')
   assert.equal(existsSync(join(root, 'tracked.txt')), false)
   assert.equal(readFileSync(join(root, 'out.txt'), 'utf8'), 'ok')
+})
+test('fresh isolation copies outputs even when the step commits', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:node -e "const fs=require('fs');fs.writeFileSync('out.txt','committed');require('child_process').execSync('git add out.txt && git commit -qm step')"\n    isolation: fresh\n    writes: ["out.txt"]\n    next: done\n`)
+  execFileSync('git', ['-C', root, 'init', '-q'])
+  execFileSync('git', ['-C', root, 'config', 'user.email', 't@e.com'])
+  execFileSync('git', ['-C', root, 'config', 'user.name', 't'])
+  execFileSync('git', ['-C', root, 'add', '.'])
+  execFileSync('git', ['-C', root, 'commit', '-qm', 'base'])
+  const instructions = await loadProjectInstructions(root)
+  const result = await new ProcessRuntime(instructions, new DefaultStepExecutor(root), new GitWorkspaceGuard(root), mkdtempSync(join(tmpdir(), 'fresh-state-'))).start('fix bug', 'run-fresh-commit')
+  assert.equal(result.state.status, 'done')
+  assert.equal(readFileSync(join(root, 'out.txt'), 'utf8'), 'committed')
 })
 test('fresh isolation rejects an undeclared path', async () => {
   const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:node -e "require('fs').writeFileSync('evil.txt','x')"\n    isolation: fresh\n    writes: ["out.txt"]\n    next: done\n`)

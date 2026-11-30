@@ -67,7 +67,7 @@ export class FreshWorkspace {
     const changed: { path: string; deleted: boolean }[] = []
     for (const path of candidates) {
       const now = await hashFile(join(this.directory, path))
-      const before = this.baseline.has(path) ? this.baseline.get(path) : await hashAtHead(this.directory, path)
+      const before = this.baseline.has(path) ? this.baseline.get(path) : await hashAtCommit(this.directory, this.base, path)
       if ((now ?? null) !== (before ?? null)) changed.push({ path, deleted: now === undefined })
     }
     return changed
@@ -116,10 +116,10 @@ async function hashFile(path: string): Promise<string | undefined> {
 }
 
 /** SHA-256 of a path at HEAD, or null when HEAD has no such regular file. */
-async function hashAtHead(root: string, path: string): Promise<string | null> {
+async function hashAtCommit(root: string, commit: string, path: string): Promise<string | null> {
   try {
     const content = await new Promise<Buffer>((resolve, reject) => {
-      execFile('git', ['-C', root, 'show', `HEAD:${path}`], { encoding: 'buffer', maxBuffer: 4 * 1024 * 1024 },
+      execFile('git', ['-C', root, 'show', `${commit}:${path}`], { encoding: 'buffer', maxBuffer: 4 * 1024 * 1024 },
         (error, stdout) => error ? reject(error) : resolve(stdout))
     })
     return createHash('sha256').update(content).digest('hex')

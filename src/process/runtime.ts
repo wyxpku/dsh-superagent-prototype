@@ -1,7 +1,7 @@
 /** Executes a validated process contract; it only matches step ids/outcomes as opaque strings. */
 import { mkdirSync, readdirSync } from 'node:fs'
 import { lockSync } from 'proper-lockfile'
-import type { HistoryEntry, NextOn, ProcessEvent, ProcessStep, ProjectInstructions, RunState, StepExecutor, StepResult, WorkspaceGuard } from './types.ts'
+import type { HistoryEntry, NextOn, ProcessEvent, ProcessEventListener, ProcessStep, ProjectInstructions, RunState, StepExecutor, StepResult, WorkspaceGuard } from './types.ts'
 import { defaultStateDir, newRunId, readRun, writeRun } from './state.ts'
 import { EvidenceStore } from './evidence.ts'
 import { CAPABILITIES } from './contract.ts'
@@ -26,7 +26,7 @@ export class ProcessRuntime {
     private readonly executor: StepExecutor,
     private readonly guard?: WorkspaceGuard,
     stateDir: string = defaultStateDir(),
-    private readonly events?: (event: ProcessEvent) => void,
+    private readonly events?: ProcessEventListener,
     private readonly evidence = new EvidenceStore(stateDir),
   ) {
     this.stateDir = stateDir
@@ -123,7 +123,7 @@ export class ProcessRuntime {
         state.status = 'waiting'
         state.pending = { step: step.id, ask: step.wait.ask, outcomes: step.wait.outcomes, record: step.wait.record }
         await this.save(state)
-        this.emit({ kind: 'wait', state, step: step.id, ask: step.wait.ask, outcomes: step.wait.outcomes })
+        await this.emit({ kind: 'wait', state, step: step.id, ask: step.wait.ask, outcomes: step.wait.outcomes })
         return { state, wait: state.pending }
       }
       const missing = step.needs.filter(need => !CAPABILITIES.has(need))
@@ -221,15 +221,15 @@ export class ProcessRuntime {
     state.pending = undefined
     if (message) state.message = message
     await this.save(state)
-    if (status === 'done') this.emit({ kind: 'done', state })
-    else if (status === 'blocked' || status === 'failed') this.emit({ kind: 'blocked', state, message: message ?? status })
+    if (status === 'done') await this.emit({ kind: 'done', state })
+    else if (status === 'blocked' || status === 'failed') await this.emit({ kind: 'blocked', state, message: message ?? status })
     return { state }
   }
 
-  private emit(event: ProcessEvent): void {
+  private async emit(event: ProcessEvent): Promise<void> {
     const notify = this.instructions.process.notify
     if (notify.length && !notify.includes(event.kind)) return
-    try { this.events?.(event) } catch { /* notification failure must not corrupt the run */ }
+    try { await this.events?.(event) } catch { /* notification failure must not corrupt the run */ }
   }
 
   private evidenceFor(state: RunState, key: string): Promise<string> { return this.evidence.write(state.id, key, state.evidence[key]) }

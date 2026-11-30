@@ -48,7 +48,7 @@ async function main(): Promise<number> {
   for (const arg of args) if (arg.startsWith('--') && !allowed.has(arg.split('=')[0]!) && arg !== '--help') throw new Error(`unknown argument: ${arg}`)
   const json = args.includes('--json')
   const notifier = value(args, '--notify')
-  const events = args.includes('--events') || notifier ? (event: ProcessEvent) => {
+  const events = args.includes('--events') || notifier ? async (event: ProcessEvent) => {
     if (args.includes('--events')) console.error(JSON.stringify({
     kind: event.kind,
     run: event.state.id,
@@ -56,7 +56,7 @@ async function main(): Promise<number> {
     ...(event.kind === 'wait' ? { step: event.step, ask: event.ask, outcomes: event.outcomes } : {}),
     ...(event.kind === 'blocked' ? { message: event.message } : {}),
   }))
-    if (notifier) new CommandNotifier(notifier, process.cwd()).send(event)
+    if (notifier) await new CommandNotifier(notifier).send(event)
   } : undefined
   const stateDir = value(args, '--state-dir') || defaultStateDir()
   if (command === 'dry-run' || command === 'validate') {
