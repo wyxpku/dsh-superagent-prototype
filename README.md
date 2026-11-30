@@ -33,6 +33,26 @@ Read the numbered documents in order; each builds only on the ones before it.
 ## Development
 
 `pnpm check` runs the typecheck, the tests and the build.
+## Process runtime
+
+`pnpm build` produces `lib/process-cli.js`. The runtime is project-agnostic: it reads the target repository's root `AGENTS.md`, follows its local references, finds exactly one `superagent.process/v1` definition, and executes that contract. It never merges.
+
+```bash
+# Read-only: load instructions, validate the process, print the plan. No step runs.
+node lib/process-cli.js dry-run --project /path/to/project
+
+# Execute until a wait or a terminal state; state is stored outside the project.
+node lib/process-cli.js run --project /path/to/project
+
+# Resume a waiting run with one declared outcome.
+node lib/process-cli.js resume --run <id> --outcome <outcome>
+
+# Inspect a run.
+node lib/process-cli.js status --run <id>
+```
+
+`command:` steps run the project command; `skill:` steps invoke Claude Code with the project instructions and the skill path. A skill reports its result on the last line as `OUTCOME: <token>`. `writes` is checked with `git status`; a read-only step that changes files is blocked. State defaults to `$XDG_STATE_HOME/dsh-superagent/process` (or `~/.cache/dsh-superagent/process`).
+
 
 ## License
 
