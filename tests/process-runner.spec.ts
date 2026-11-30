@@ -62,6 +62,15 @@ test('team roles run as parallel subagents', async () => {
     assert.equal(result.outcome, 'done')
   } finally { fake.restore() }
 })
+test('a failed team role aborts its siblings', async () => {
+  const fake = fakeClaude(`if printf '%s' "$*" | grep -q 'Role: bad'; then sleep 1; exit 1; fi; sleep 10; printf '%s' '{"result":"OUTCOME: done"}'`)
+  try {
+    const ctx: StepContext = { ...context(['done']), roles: [{ id: 'bad' }, { id: 'slow' }] }
+    const start = Date.now()
+    await assert.rejects(() => new ClaudeTeamRunner(tmpdir()).run(ctx))
+    assert.ok(Date.now() - start < 6000, 'sibling role should be aborted')
+  } finally { fake.restore() }
+})
 test('non-zero claude exit fails closed', async () => {
   const fake = fakeClaude('exit 1')
   try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex']))) }

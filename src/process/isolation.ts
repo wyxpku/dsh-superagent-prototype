@@ -17,7 +17,7 @@ async function git(root: string, args: string[]): Promise<string> {
 export class FreshWorkspace {
   private created = false
   private base = ''
-  private baseline = new Map<string, string>()
+  private baseline = new Map<string, string | null>()
   constructor(
     private readonly root: string,
     private readonly directory: string,
@@ -39,16 +39,20 @@ export class FreshWorkspace {
       if (!path) continue
       const source = join(this.root, path), target = join(this.directory, path)
       const hash = await hashFile(source)
-      this.baseline.set(path, hash ?? '')
-      if (hash === undefined) continue
+      this.baseline.set(path, hash ?? null)
+      if (hash === undefined) {
+        // A tracked file deleted in the main worktree must also be absent in the fresh worktree.
+        await rm(target, { recursive: true, force: true })
+        continue
+      }
       await mkdir(dirname(target), { recursive: true })
       await copyFile(source, target)
     }
     return this.directory
   }
 
-  /** Files changed in the worktree since its base; the worktree starts at HEAD. */
-  private async changed(): Promise<string[]> {
+  /** Files whose current content differs from the pre-step state; both sides include HEAD and worked changes. */
+  private async changed(): Promise<{ path: string; deleted: boolean }[]> {
     const [diff, status] = await Promise.all([
       git(this.directory, ['diff', '--name-only', '-z', this.base]),
       git(this.directory, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
@@ -60,10 +64,11 @@ export class FreshWorkspace {
       if (path) candidates.add(path)
     }
     for (const path of this.baseline.keys()) candidates.add(path)
-    const changed: string[] = []
+    const changed: { path: string; deleted: boolean }[] = []
     for (const path of candidates) {
       const now = await hashFile(join(this.directory, path))
-      if ((now ?? '') !== (this.baseline.get(path) ?? '')) changed.push(path)
+      const before = this.baseline.has(path) ? this.baseline.get(path) : await hashAtHead(this.directory, path)
+      if ((now ?? null) !== (before ?? null)) changed.push({ path, deleted: now === undefined })
     }
     return changed
   }
@@ -75,17 +80,15 @@ export class FreshWorkspace {
   async apply(writes: string[]): Promise<string[]> {
     const changed = await this.changed()
     const patterns = writes.map(globToRegExp)
-    const violations = changed.filter(path => !patterns.some(pattern => pattern.test(path)))
+    const violations = changed.map(item => item.path).filter(path => !patterns.some(pattern => pattern.test(path)))
     if (violations.length) return violations
-    for (const path of changed) {
+    for (const { path, deleted } of changed) {
       const source = join(this.directory, path)
       const target = join(this.root, path)
-      try {
+      if (deleted) await rm(target, { force: true, recursive: true })
+      else {
         await mkdir(dirname(target), { recursive: true })
         await copyFile(source, target)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') await rm(target, { force: true })
-        else throw error
       }
     }
     return []
@@ -110,4 +113,15 @@ async function hashFile(path: string): Promise<string | undefined> {
     if (!info.isFile()) return undefined
     return createHash('sha256').update(await readFile(path)).digest('hex')
   } catch { return undefined }
+}
+
+/** SHA-256 of a path at HEAD, or null when HEAD has no such regular file. */
+async function hashAtHead(root: string, path: string): Promise<string | null> {
+  try {
+    const content = await new Promise<Buffer>((resolve, reject) => {
+      execFile('git', ['-C', root, 'show', `HEAD:${path}`], { encoding: 'buffer', maxBuffer: 4 * 1024 * 1024 },
+        (error, stdout) => error ? reject(error) : resolve(stdout))
+    })
+    return createHash('sha256').update(content).digest('hex')
+  } catch { return null }
 }
