@@ -79,6 +79,22 @@ export class ProcessRuntime {
     return this.advance(state)
   }
 
+  /** Retries a failed/blocked run, or a crashed `running` run with force; it re-runs the current step. */
+  async retry(id: string, force = false): Promise<AdvanceResult> {
+    const release = this.lock()
+    try {
+      const state = await readRun(this.stateDir, id)
+      if (!state) throw new Error(`run not found: ${id}`)
+      if (state.status === 'waiting') throw new Error('run is waiting; use resume')
+      if (state.status === 'running' && !force) throw new Error('run is running; pass force to retry the current step')
+      if (state.status === 'done') throw new Error('run is already done')
+      state.status = 'running'
+      state.message = undefined
+      await this.save(state)
+      return this.advance(state)
+    } finally { release() }
+  }
+
   /** Reads a run without changing it. */
   status(id: string): Promise<RunState | undefined> { return readRun(this.stateDir, id) }
 
