@@ -12,6 +12,12 @@ function fixture(process: string): string {
   mkdirSync(join(root, '.agents'), { recursive: true })
   writeFileSync(join(root, 'AGENTS.md'), '# Project\n\nRead [process](.agents/process.yaml).\n')
   writeFileSync(join(root, '.agents/process.yaml'), process)
+  mkdirSync(join(root, 'skills/triage'), { recursive: true })
+  mkdirSync(join(root, 'skills/design'), { recursive: true })
+  mkdirSync(join(root, 'templates'), { recursive: true })
+  writeFileSync(join(root, 'skills/triage/SKILL.md'), '# triage\n')
+  writeFileSync(join(root, 'skills/design/SKILL.md'), '# design\n')
+  writeFileSync(join(root, 'templates/gate.md'), '# gate\n')
   return root
 }
 
@@ -53,7 +59,7 @@ test('simple path runs to done', async () => {
   const root = fixture(process)
   const instructions = await loadProjectInstructions(root)
   const runtime = new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), undefined, join(root, 'state'))
-  const result = await runtime.start('run-1')
+  const result = await runtime.start('fix bug', 'run-1')
   assert.equal(result.state.status, 'done')
   assert.deepEqual(result.state.history.map(entry => entry.step), ['classify', 'implement'])
 })
@@ -61,7 +67,7 @@ test('complex path waits and resumes', async () => {
   const root = fixture(process)
   const instructions = await loadProjectInstructions(root)
   const runtime = new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'complex' } }), undefined, join(root, 'state'))
-  const first = await runtime.start('run-2')
+  const first = await runtime.start('fix bug', 'run-2')
   assert.equal(first.state.status, 'waiting')
   assert.equal(first.wait?.step, 'gate')
   const resumed = await runtime.resume('run-2', 'approved')
@@ -72,7 +78,7 @@ test('bad resume outcome fails', async () => {
   const root = fixture(process)
   const instructions = await loadProjectInstructions(root)
   const runtime = new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'complex' } }), undefined, join(root, 'state'))
-  await runtime.start('run-3')
+  await runtime.start('fix bug', 'run-3')
   await assert.rejects(() => runtime.resume('run-3', 'maybe'), /not one of/)
 })
 test('write guard violation blocks', async () => {
@@ -80,7 +86,7 @@ test('write guard violation blocks', async () => {
   const instructions = await loadProjectInstructions(root)
   const guard: WorkspaceGuard = { before: async () => ({}), verify: async () => ['src/evil.ts'] }
   const runtime = new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), guard, join(root, 'state'))
-  const result = await runtime.start('run-4')
+  const result = await runtime.start('fix bug', 'run-4')
   assert.equal(result.state.status, 'blocked')
   assert.match(result.state.message ?? '', /write scope/)
 })

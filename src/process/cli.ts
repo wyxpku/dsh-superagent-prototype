@@ -37,11 +37,13 @@ function printState(state: Awaited<ReturnType<ProcessRuntime['start']>>['state']
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2)
-  const command = args[0] && !args[0].startsWith('--') ? args[0] : 'dry-run'
-  if (command === '--help' || command === '-h' || command === 'help') {
-    console.log('usage: superagent-process dry-run --project <root> [--json]\n       superagent-process validate --project <root>\n       superagent-process run --project <root> [--run-id <id>] [--json] [--model <id>]\n       superagent-process resume --run <id> --outcome <outcome> [--json]\n       superagent-process status --run <id> [--json]')
+  if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
+    console.log('usage: superagent-process dry-run --project <root> [--json]\n       superagent-process validate --project <root>\n       superagent-process run --project <root> --input <text> [--run-id <id>] [--json] [--model <id>]\n       superagent-process resume --run <id> --outcome <outcome> [--json]\n       superagent-process status --run <id> [--json]')
     return 0
   }
+  const command = args[0] && !args[0].startsWith('--') ? args[0] : 'dry-run'
+  const allowed = new Set(['--project', '--run', '--outcome', '--input', '--run-id', '--model', '--state-dir', '--json'])
+  for (const arg of args) if (arg.startsWith('--') && !allowed.has(arg.split('=')[0]!) && arg !== '--help') throw new Error(`unknown argument: ${arg}`)
   const json = args.includes('--json')
   const stateDir = value(args, '--state-dir') || defaultStateDir()
   if (command === 'dry-run' || command === 'validate') {
@@ -77,9 +79,14 @@ async function main(): Promise<number> {
     if (!project) throw new Error('--project is required')
     const root = realpathSync(resolve(project))
     const instructions = await loadProjectInstructions(root)
+    const input = value(args, '--input')
+    if (!input) throw new Error('--input is required for run')
+    const runId = value(args, '--run-id')
+    if (runId && !/^[A-Za-z0-9._-]+$/.test(runId)) throw new Error('--run-id may contain only letters, digits, dot, underscore and hyphen')
+    if (runId && await readRun(stateDir, runId)) throw new Error(`run already exists: ${runId}`)
     const model = value(args, '--model')
     const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(root, model), new GitWorkspaceGuard(root), stateDir)
-    const result = await runtime.start(value(args, '--run-id'))
+    const result = await runtime.start(input, runId)
     printState(result.state, json)
     return result.state.status === 'blocked' || result.state.status === 'failed' ? 1 : 0
   }

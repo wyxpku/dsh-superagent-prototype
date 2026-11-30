@@ -48,6 +48,9 @@ function files(extra: Record<string, string> = {}): Record<string, string> {
   return {
     'AGENTS.md': '# Project\n\nRead [process](docs/process.md) and [contract](.agents/process.yaml).\n',
     'docs/process.md': '# Process\n\nContract: [.agents/process.yaml](../.agents/process.yaml)\n',
+    'skills/triage/SKILL.md': '# triage\n',
+    'skills/design/SKILL.md': '# design\n',
+    'templates/gate.md': '# gate\n',
     '.agents/process.yaml': process,
     ...extra,
   }

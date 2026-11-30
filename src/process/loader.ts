@@ -35,6 +35,11 @@ function inside(root: string, from: string, target: string): string {
   const absolute = resolve(dirname(from), target)
   const rel = relative(root, absolute)
   if (rel.startsWith('..') || isAbsolute(rel)) throw new InstructionsError(`reference escapes project root: ${target}`, from)
+  if (existsSync(absolute)) {
+    const real = realpathSync(absolute)
+    const realRel = relative(root, real)
+    if (realRel.startsWith('..') || isAbsolute(realRel)) throw new InstructionsError(`reference escapes project root through a symlink: ${target}`, from)
+  }
   return absolute
 }
 
@@ -106,6 +111,16 @@ export async function loadProjectInstructions(rootInput: string): Promise<Projec
   if (processes.length === 0) throw new InstructionsError('no superagent.process/v1 definition found in AGENTS.md references')
   if (processes.length > 1) throw new InstructionsError(`multiple process definitions: ${processes.map(p => relative(root, p.path)).join(', ')}`)
   const found = processes[0]!
+  const check = (value: string, field: string): void => {
+    if (!value.includes('/')) return
+    const absolute = resolve(root, value)
+    if (relative(root, absolute).startsWith('..')) throw new InstructionsError(`${field} escapes project root: ${value}`, found.path)
+    if (!existsSync(absolute)) throw new InstructionsError(`${field} not found: ${value}`, found.path)
+  }
+  for (const step of found.definition.steps) {
+    if (step.run?.kind === 'skill') check(step.run.value, `step ${step.id} skill`)
+    if (step.wait) check(step.wait.ask, `step ${step.id} wait.ask`)
+  }
   return {
     root,
     ...(headCommit(root) ? { commit: headCommit(root) } : {}),

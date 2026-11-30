@@ -362,7 +362,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/process/loader.ts` | Loads `AGENTS.md` and its repository-local references, skips work notes, and finds exactly one process definition |
 | `src/process/contract.ts` | Validates the process contract: entry, step graph, waits, writes, delivery, unreachable steps |
 | `src/process/plan.ts` | Builds and formats a read-only dry-run plan |
-| `src/process/cli.ts` | `superagent-process dry-run/validate --project`; never executes a step |
+| `src/process/cli.ts` | `superagent-process dry-run/validate/run/resume/status`; dry-run never executes a step |
 | `src/process/index.ts` | Re-exports the process loader, validator, planner and types |
 | `src/process/state.ts` | Durable run state outside the project: atomic write, read, list, new run id |
 | `src/process/guard.ts` | Git-backed write-scope guard and contract glob matching; detects, does not roll back |
@@ -448,6 +448,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/deployment.spec.ts`, `tests/environment.spec.ts`, `tests/index.spec.ts` | The plugin configuration and setup, the agent's process environment, the plugin entry |
 | `tests/process.spec.ts` | Process instructions loading, contract validation, unreachable steps and dry-run plans |
 | `tests/process-runtime.spec.ts` | Step loop, wait/resume, evidence and write-scope blocking with fake executors |
+| `tests/process-guard.spec.ts` | Git write guard: clean start, per-step baseline, commits, untracked/read-only paths and glob matching |
+| `tests/process-runner.spec.ts` | Fake Claude: outcome parsing, missing OUTCOME, is_error, unexpected outcome; command ok/failed |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |
 | `tests/client.spec.tsx`, `tests/navigation.spec.ts`, `tests/controls.spec.tsx` | The client plugin's registration and polling, Session navigation and route memory, the local controls, and the panel's imports, which have no cycle |
 | `tests/panel-overview.spec.tsx`, `panel-source.spec.tsx`, `panel-trigger.spec.tsx`, `panel-eval.spec.tsx`, `panel-execution.spec.tsx` | Each page of the panel, against a fake management API answered by route |

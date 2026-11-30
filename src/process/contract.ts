@@ -72,6 +72,7 @@ export function validateProcess(raw: unknown, path = '<process>'): ProcessDefini
     if (!isRecord(value)) throw new ProcessError(`steps[${index}] must be an object`, path)
     for (const key of Object.keys(value)) if (!stepKeys.has(key)) throw new ProcessError(`unknown step key: ${key}`, path)
     if (typeof value.id !== 'string' || !value.id) throw new ProcessError('step.id must be a non-empty string', path)
+    if (reserved.has(value.id)) throw new ProcessError(`step id is reserved: ${value.id}`, path)
     const hasRun = value.run !== undefined, hasWait = value.wait !== undefined
     if (hasRun === hasWait) throw new ProcessError(`step ${value.id} must have exactly one of run/wait`, path)
     const needs = value.needs === undefined ? [] : strings(value.needs, 'needs', path)

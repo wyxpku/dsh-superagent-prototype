@@ -1,4 +1,6 @@
 /** Executes a validated process contract; it only matches step ids/outcomes as opaque strings. */
+import { mkdirSync } from 'node:fs'
+import { lockSync } from 'proper-lockfile'
 import type { HistoryEntry, NextOn, ProcessStep, ProjectInstructions, RunState, StepExecutor, StepResult, WorkspaceGuard } from './types.ts'
 import { defaultStateDir, newRunId, readRun, writeRun } from './state.ts'
 
@@ -25,7 +27,13 @@ export class ProcessRuntime {
   }
 
   /** Starts a new run and advances until a wait or a terminal state. */
-  async start(id = newRunId()): Promise<AdvanceResult> {
+  async start(input: string, id = newRunId()): Promise<AdvanceResult> {
+    if (!/^[A-Za-z0-9._-]+$/.test(id)) throw new Error('invalid run id')
+    const release = this.lock()
+    try { return await this.startLocked(input, id) } finally { release() }
+  }
+
+  private async startLocked(input: string, id: string): Promise<AdvanceResult> {
     const state: RunState = {
       id,
       project: this.instructions.root,
@@ -33,6 +41,7 @@ export class ProcessRuntime {
       process: this.instructions.processPath,
       status: 'running',
       current: this.instructions.process.entry,
+      input,
       evidence: {},
       history: [],
     }
@@ -41,11 +50,17 @@ export class ProcessRuntime {
 
   /** Resumes a waiting run with a declared outcome. */
   async resume(id: string, outcome: string): Promise<AdvanceResult> {
+    const release = this.lock()
+    try { return await this.resumeLocked(id, outcome) } finally { release() }
+  }
+
+  private async resumeLocked(id: string, outcome: string): Promise<AdvanceResult> {
     const state = await readRun(this.stateDir, id)
     if (!state) throw new Error(`run not found: ${id}`)
     if (state.status !== 'waiting' || !state.pending) throw new Error(`run is not waiting: ${state.status}`)
     if (!state.pending.outcomes.includes(outcome)) throw new Error(`outcome ${outcome} is not one of ${state.pending.outcomes.join(', ')}`)
     state.evidence[state.pending.record] = outcome
+    state.history.push({ step: state.pending.step, outcome, at: new Date().toISOString() })
     const waiting = this.steps.get(state.pending.step)
     if (!waiting) return this.terminate(state, 'blocked', `unknown waiting step: ${state.pending.step}`)
     const next = this.target(waiting, outcome)
@@ -60,6 +75,11 @@ export class ProcessRuntime {
 
   /** Reads a run without changing it. */
   status(id: string): Promise<RunState | undefined> { return readRun(this.stateDir, id) }
+
+  private lock(): () => void {
+    mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
+    return lockSync(this.stateDir, { realpath: false, stale: 30_000, retries: 0 })
+  }
 
   private async save(state: RunState): Promise<void> { await writeRun(this.stateDir, state) }
 
@@ -80,9 +100,10 @@ export class ProcessRuntime {
       }
       state.status = 'running'
       await this.save(state)
-      const before = await this.guard?.before()
+      let before: Record<string, string> | undefined
       let result: StepResult
       try {
+        before = await this.guard?.before()
         result = await this.executor.run({
           project: state.project,
           ...(state.commit ? { commit: state.commit } : {}),
@@ -92,6 +113,8 @@ export class ProcessRuntime {
           step,
           evidence: state.evidence,
           outcomes: typeof step.next === 'string' ? [] : step.next.map(item => item.on),
+          input: state.input,
+          delivery: this.instructions.process.delivery,
         })
       } catch (error) {
         return this.terminate(state, 'failed', error instanceof Error ? error.message : String(error))
@@ -105,9 +128,11 @@ export class ProcessRuntime {
       if (result.output) state.evidence[`step:${step.id}:output`] = result.output
       const entry: HistoryEntry = { step: step.id, outcome: result.outcome, at: new Date().toISOString(), ...(result.evidence ? { evidence: result.evidence } : {}) }
       state.history.push(entry)
-      if (result.outcome === 'blocked' || result.outcome === 'failed') return this.terminate(state, result.outcome, `step ${step.id} returned ${result.outcome}`)
       const next = this.target(step, result.outcome)
-      if (!next) return this.terminate(state, 'blocked', `step ${step.id} has no transition for outcome ${result.outcome}`)
+      if (!next) {
+        if (result.outcome === 'blocked' || result.outcome === 'failed') return this.terminate(state, result.outcome, `step ${step.id} returned ${result.outcome}`)
+        return this.terminate(state, 'blocked', `step ${step.id} has no transition for outcome ${result.outcome}`)
+      }
       if (next === 'done') return this.terminate(state, 'done')
       state.current = next
       await this.save(state)

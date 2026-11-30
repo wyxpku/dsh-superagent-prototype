@@ -26,7 +26,7 @@ export async function readRun(dir: string, id: string): Promise<RunState | undef
 
 /** Atomically writes one run. */
 export async function writeRun(dir: string, state: RunState): Promise<string> {
-  await mkdir(dir, { recursive: true })
+  await mkdir(dir, { recursive: true, mode: 0o700 })
   const target = join(dir, `${state.id}.json`)
   const temporary = `${target}.${process.pid}.tmp`
   await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 })

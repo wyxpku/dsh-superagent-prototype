@@ -1,0 +1,53 @@
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { ClaudeSkillRunner, CommandRunner } from '../src/process/runner.ts'
+import type { StepContext } from '../src/process/types.ts'
+
+function context(outcomes: string[], writes: string[] = []): StepContext {
+  return {
+    project: tmpdir(), commit: undefined, process: '.agents/process.yaml', files: [], runId: 'run-1',
+    step: { id: 'classify', run: { kind: 'skill', value: 'skills/triage' }, needs: [], writes, produces: [], next: outcomes.map(on => ({ on, goto: 'done' })) },
+    evidence: {}, outcomes, input: 'fix the bug', delivery: { push: false, pr: false },
+  }
+}
+function fakeClaude(script: string): { restore: () => void; dir: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'fake-claude-'))
+  const file = join(dir, 'claude')
+  writeFileSync(file, `#!/bin/sh\n${script}\n`)
+  chmodSync(file, 0o755)
+  const old = process.env.PATH
+  process.env.PATH = `${dir}:${old ?? ''}`
+  return { dir, restore: () => { process.env.PATH = old } }
+}
+test('skill outcome is read from the last OUTCOME line', async () => {
+  const fake = fakeClaude(`printf '%s' '{"result":"working\\nOUTCOME: simple"}'`)
+  try {
+    const result = await new ClaudeSkillRunner(tmpdir()).run(context(['simple', 'complex']))
+    assert.equal(result.outcome, 'simple')
+  } finally { fake.restore() }
+})
+test('missing OUTCOME fails closed', async () => {
+  const fake = fakeClaude(`printf '%s' '{"result":"no outcome"}'`)
+  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /did not return OUTCOME/) }
+  finally { fake.restore() }
+})
+test('is_error fails closed', async () => {
+  const fake = fakeClaude(`printf '%s' '{"is_error":true,"result":"boom"}'`)
+  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /is_error/) }
+  finally { fake.restore() }
+})
+test('unexpected outcome fails closed', async () => {
+  const fake = fakeClaude(`printf '%s' '{"result":"OUTCOME: maybe"}'`)
+  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /unexpected outcome/) }
+  finally { fake.restore() }
+})
+test('command runner reports ok and failed', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'command-'))
+  const command: StepContext = { ...context([], []), step: { id: 'run', run: { kind: 'command', value: 'node -e "process.exit(0)"' }, needs: [], writes: [], produces: [], next: 'done' } }
+  assert.equal((await new CommandRunner(root).run(command)).outcome, 'ok')
+  const bad: StepContext = { ...command, step: { ...command.step, id: 'bad', run: { kind: 'command', value: 'node -e "process.exit(2)"' } } }
+  assert.equal((await new CommandRunner(root).run(bad)).outcome, 'failed')
+})

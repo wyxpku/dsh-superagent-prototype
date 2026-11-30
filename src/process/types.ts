@@ -100,6 +100,7 @@ export interface RunState {
   process: string
   status: RunStatus
   current: string
+  input: string
   pending?: { step: string; ask: string; outcomes: string[]; record: string }
   evidence: Record<string, string>
   history: HistoryEntry[]
@@ -116,6 +117,8 @@ export interface StepContext {
   step: ProcessStep
   evidence: Record<string, string>
   outcomes: string[]
+  input: string
+  delivery: ProcessDelivery
 }
 
 /** Result of one step. `outcome` must match a declared transition or `done`. */

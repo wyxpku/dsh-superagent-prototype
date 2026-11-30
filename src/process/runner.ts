@@ -29,25 +29,41 @@ export class ClaudeSkillRunner implements StepExecutor {
     if (context.step.run?.kind !== 'skill') throw new Error('ClaudeSkillRunner received a non-skill step')
     const skill = context.step.run.value
     const expected = context.outcomes.length ? context.outcomes.join(', ') : 'done'
+    const delivery = `push=${context.delivery.push} pr=${context.delivery.pr} merge=never`
     const prompt = [
-      `You are executing one project-defined process step in ${this.root}.`,
-      `Read the project root AGENTS.md and the referenced process definition and skill before acting.`,
+      `You are executing one project-defined process step in ${context.project}.`,
+      `Read the project root AGENTS.md, the referenced process definition, and the skill ${skill} before acting.`,
+      `Run id: ${context.runId}`,
       `Step id: ${context.step.id}`,
-      `Skill: ${skill}`,
+      `Task input: ${context.input}`,
+      `Prior evidence: ${JSON.stringify(context.evidence)}`,
       `Allowed write scopes: ${context.step.writes.join(', ') || 'none'}`,
-      `Do not merge, do not push, do not rewrite history.`,
+      `Delivery: ${delivery}. Only the publish step may push or open a CR/PR; never merge.`,
       `Follow the project rules exactly. Return the step outcome as the last line: OUTCOME: <${expected}>.`,
-      `Do not invent a different outcome; if blocked, return OUTCOME: blocked.`,
+      `If blocked, return OUTCOME: blocked. If the work failed, return OUTCOME: failed.`,
     ].join('\n')
-    const argv = ['-p', prompt, '--output-format', 'json', ...(this.model ? ['--model', this.model] : [])]
+    const publishes = /(^|[/-])publish([/-]|$)/.test(skill)
+    const blocked = ['Bash(git push:*)', 'Bash(gh pr merge:*)', 'Bash(gh pr create:*)']
+    const argv = [
+      '-p', prompt,
+      '--output-format', 'json',
+      '--permission-mode', 'acceptEdits',
+      ...(!publishes || !context.delivery.push ? ['--disallowedTools', blocked.join(',')] : []),
+      ...(this.model ? ['--model', this.model] : []),
+    ]
     const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-      execFile('claude', argv, { cwd: this.root, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 },
+      execFile('claude', argv, { cwd: context.project, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
         (error, stdout, stderr) => error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr }))
-    }).catch((error: { stdout?: string; stderr?: string }) => ({ stdout: error.stdout ?? '', stderr: error.stderr ?? String(error) }))
-    const text = claudeText(stdout)
-    const outcomes = [...text.matchAll(/OUTCOME:\s*([a-z0-9-]+)/gi)].map(match => match[1]!.toLowerCase())
-    const outcome = outcomes.at(-1) ?? 'done'
+    })
+    let parsed: { result?: unknown; message?: unknown; is_error?: unknown } = {}
+    try { parsed = JSON.parse(stdout) as typeof parsed } catch { /* raw output */ }
+    if (parsed.is_error === true) throw new Error(`skill ${skill} reported is_error`)
+    const text = typeof parsed.result === 'string' ? parsed.result : typeof parsed.message === 'string' ? parsed.message : stdout
+    const matches = [...text.matchAll(/OUTCOME:\s*([^\s]+)/gi)]
+    if (!matches.length) throw new Error(`skill ${skill} did not return OUTCOME`)
+    const outcome = matches.at(-1)![1]!.toLowerCase()
     if (context.outcomes.length && !context.outcomes.includes(outcome)) throw new Error(`skill ${skill} returned unexpected outcome: ${outcome}`)
+    if (outcome === 'failed') throw new Error(`skill ${skill} returned failed`)
     return { outcome, output: `${text}\n${stderr}`.slice(-4000) }
   }
 }
@@ -63,14 +79,4 @@ export class DefaultStepExecutor implements StepExecutor {
   run(context: StepContext): Promise<StepResult> {
     return context.step.run?.kind === 'command' ? this.command.run(context) : this.skill.run(context)
   }
-}
-
-/** Extracts the human result from Claude Code's JSON envelope, falling back to raw stdout. */
-function claudeText(stdout: string): string {
-  try {
-    const parsed = JSON.parse(stdout) as { result?: unknown; message?: unknown }
-    if (typeof parsed.result === 'string') return parsed.result
-    if (typeof parsed.message === 'string') return parsed.message
-  } catch { /* raw stdout */ }
-  return stdout
 }

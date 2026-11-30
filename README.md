@@ -42,7 +42,7 @@ Read the numbered documents in order; each builds only on the ones before it.
 node lib/process-cli.js dry-run --project /path/to/project
 
 # Execute until a wait or a terminal state; state is stored outside the project.
-node lib/process-cli.js run --project /path/to/project
+node lib/process-cli.js run --project /path/to/project --input "the request"
 
 # Resume a waiting run with one declared outcome.
 node lib/process-cli.js resume --run <id> --outcome <outcome>
