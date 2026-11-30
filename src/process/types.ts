@@ -75,6 +75,8 @@ export interface PlanStep {
   kind: 'run' | 'wait'
   detail: string
   needs: string[]
+  isolation?: 'fresh' | 'shared'
+  roles?: { id: string; isolation?: 'fresh' | 'shared'; writes: string[] }[]
   writes: string[]
   next: string[]
 }

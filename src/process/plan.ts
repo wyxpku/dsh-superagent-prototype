@@ -15,6 +15,8 @@ export function buildPlan(instructions: ProjectInstructions): ProcessPlan {
     kind: step.wait ? 'wait' : 'run',
     detail: step.wait ? `human: ${step.wait.ask}` : `${step.run!.kind}: ${step.run!.value}`,
     needs: step.needs,
+    ...(step.isolation ? { isolation: step.isolation } : {}),
+    ...(step.roles?.length ? { roles: step.roles.map(role => ({ id: role.id, ...(role.isolation ? { isolation: role.isolation } : {}), writes: role.writes ?? [] })) } : {}),
     writes: step.writes,
     next: nextTargets(step.next),
   }))
@@ -45,6 +47,8 @@ export function formatPlan(plan: ProcessPlan): string {
   for (const step of plan.steps) {
     lines.push(`  - ${step.id} [${step.kind}] ${step.detail}`)
     lines.push(`    needs: ${step.needs.join(', ') || 'none'}`)
+    if (step.isolation) lines.push(`    isolation: ${step.isolation}`)
+    for (const role of step.roles ?? []) lines.push(`    role: ${role.id} isolation=${role.isolation ?? 'inherit'} writes=${role.writes.join(', ') || 'none'}`)
     lines.push(`    writes: ${step.writes.join(', ') || 'none'}`)
     lines.push(`    next: ${step.next.join(', ')}`)
   }
