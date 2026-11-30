@@ -1,10 +1,13 @@
 /** Executes a validated process contract; it only matches step ids/outcomes as opaque strings. */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readdirSync } from 'node:fs'
 import { lockSync } from 'proper-lockfile'
-import type { HistoryEntry, NextOn, ProcessStep, ProjectInstructions, RunState, StepExecutor, StepResult, WorkspaceGuard } from './types.ts'
+import type { HistoryEntry, NextOn, ProcessEvent, ProcessStep, ProjectInstructions, RunState, StepExecutor, StepResult, WorkspaceGuard } from './types.ts'
 import { defaultStateDir, newRunId, readRun, writeRun } from './state.ts'
+import { EvidenceStore } from './evidence.ts'
+import { globToRegExp } from './guard.ts'
 
 const MAX_STEPS = 200
+const CAPABILITIES = new Set(['claude_code', 'agent_team', 'subagent_claude_code', 'shell'])
 
 /** Result of advancing a run: either waiting for a human, or terminated. */
 export interface AdvanceResult {
@@ -21,6 +24,8 @@ export class ProcessRuntime {
     private readonly executor: StepExecutor,
     private readonly guard?: WorkspaceGuard,
     stateDir: string = defaultStateDir(),
+    private readonly events?: (event: ProcessEvent) => void,
+    private readonly evidence = new EvidenceStore(stateDir),
   ) {
     this.stateDir = stateDir
     this.steps = new Map(instructions.process.steps.map(step => [step.id, step]))
@@ -60,6 +65,7 @@ export class ProcessRuntime {
     if (state.status !== 'waiting' || !state.pending) throw new Error(`run is not waiting: ${state.status}`)
     if (!state.pending.outcomes.includes(outcome)) throw new Error(`outcome ${outcome} is not one of ${state.pending.outcomes.join(', ')}`)
     state.evidence[state.pending.record] = outcome
+    await this.evidence.write(state.id, state.pending.record, outcome)
     state.history.push({ step: state.pending.step, outcome, at: new Date().toISOString() })
     const waiting = this.steps.get(state.pending.step)
     if (!waiting) return this.terminate(state, 'blocked', `unknown waiting step: ${state.pending.step}`)
@@ -96,8 +102,11 @@ export class ProcessRuntime {
         state.status = 'waiting'
         state.pending = { step: step.id, ask: step.wait.ask, outcomes: step.wait.outcomes, record: step.wait.record }
         await this.save(state)
+        this.emit({ kind: 'wait', state, step: step.id, ask: step.wait.ask, outcomes: step.wait.outcomes })
         return { state, wait: state.pending }
       }
+      const missing = step.needs.filter(need => !CAPABILITIES.has(need))
+      if (missing.length) return this.terminate(state, 'blocked', `missing capabilities: ${missing.join(', ')}`)
       state.status = 'running'
       await this.save(state)
       let before: Record<string, string> | undefined
@@ -122,11 +131,26 @@ export class ProcessRuntime {
       }
       if (before && this.guard) {
         const violations = await this.guard.verify(before, step.writes)
-        if (violations.length) return this.terminate(state, 'blocked', `write scope violated: ${violations.join(', ')}`)
+        if (violations.length) {
+          await this.guard.rollback?.()
+          return this.terminate(state, 'blocked', `write scope violated: ${violations.join(', ')}`)
+        }
       }
-      for (const [key, value] of Object.entries(result.evidence ?? {})) state.evidence[key] = value
+      if (step.produces.length) {
+        const files = listFiles(state.project)
+        const missingProducts = step.produces.filter(pattern => !files.some(file => globToRegExp(pattern).test(file)))
+        if (missingProducts.length) return this.terminate(state, 'blocked', `missing produces: ${missingProducts.join(', ')}`)
+      }
+      for (const [key, value] of Object.entries(result.evidence ?? {})) {
+        state.evidence[key] = value
+        await this.evidence.write(state.id, key, value)
+      }
       state.evidence[`step:${step.id}:outcome`] = result.outcome
-      if (result.output) state.evidence[`step:${step.id}:output`] = result.output
+      await this.evidence.write(state.id, `step:${step.id}:outcome`, result.outcome)
+      if (result.output) {
+        state.evidence[`step:${step.id}:output`] = result.output
+        await this.evidence.write(state.id, `step:${step.id}:output`, result.output)
+      }
       const entry: HistoryEntry = { step: step.id, outcome: result.outcome, at: new Date().toISOString(), ...(result.evidence ? { evidence: result.evidence } : {}) }
       state.history.push(entry)
       const next = this.target(step, result.outcome)
@@ -149,6 +173,32 @@ export class ProcessRuntime {
     state.pending = undefined
     if (message) state.message = message
     await this.save(state)
+    if (status === 'done') this.emit({ kind: 'done', state })
+    else if (status === 'blocked' || status === 'failed') this.emit({ kind: 'blocked', state, message: message ?? status })
     return { state }
   }
+
+  private emit(event: ProcessEvent): void {
+    const notify = this.instructions.process.notify
+    if (notify.length && !notify.includes(event.kind)) return
+    this.events?.(event)
+  }
+
+  private evidenceFor(state: RunState, key: string): Promise<string> { return this.evidence.write(state.id, key, state.evidence[key]) }
+}
+
+/** Lists project-relative files under a root, bounded so a huge repository cannot stall a step. */
+function listFiles(root: string): string[] {
+  const out: string[] = []
+  const walk = (directory: string): void => {
+    if (out.length > 20_000) return
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules') continue
+      const absolute = `${directory}/${entry.name}`
+      if (entry.isDirectory()) walk(absolute)
+      else if (entry.isFile()) out.push(absolute.slice(root.length + 1))
+    }
+  }
+  walk(root)
+  return out
 }

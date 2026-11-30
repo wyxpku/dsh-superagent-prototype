@@ -138,4 +138,11 @@ export interface StepExecutor {
 export interface WorkspaceGuard {
   before(): Promise<Record<string, string>>
   verify(before: Record<string, string>, writes: string[]): Promise<string[]>
+  rollback?(): Promise<void>
 }
+
+/** Notifications the runtime emits: wait, done, blocked; no progress chatter. */
+export type ProcessEvent =
+  | { kind: 'wait'; state: RunState; step: string; ask: string; outcomes: string[] }
+  | { kind: 'done'; state: RunState }
+  | { kind: 'blocked'; state: RunState; message: string }

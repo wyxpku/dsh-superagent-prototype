@@ -49,6 +49,15 @@ test('a commit does not hide a changed path', async () => {
   execFileSync('git', ['-C', root, 'commit', '-qm', 'evil'])
   assert.deepEqual(await guard.verify(before, []), ['evil.txt changed in a read-only step'])
 })
+test('rollback restores the base and removes untracked files', async () => {
+  const root = repo()
+  const guard = new GitWorkspaceGuard(root)
+  const before = await guard.before()
+  writeFileSync(join(root, 'evil.txt'), 'evil\n')
+  assert.equal((await guard.verify(before, [])).length, 1)
+  await guard.rollback!()
+  assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain=v1', '--untracked-files=all'], { encoding: 'utf8' }).trim(), '')
+})
 test('dirty start is refused', async () => {
   const root = repo()
   writeFileSync(join(root, 'dirty.txt'), 'dirty\n')

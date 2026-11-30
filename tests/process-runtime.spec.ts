@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { loadProjectInstructions } from '../src/process/loader.ts'
 import { ProcessRuntime } from '../src/process/runtime.ts'
 import { GitWorkspaceGuard } from '../src/process/guard.ts'
+import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import type { StepExecutor, StepResult, WorkspaceGuard } from '../src/process/types.ts'
 
@@ -20,6 +21,8 @@ function fixture(process: string): string {
   writeFileSync(join(root, 'skills/triage/SKILL.md'), '# triage\n')
   writeFileSync(join(root, 'skills/design/SKILL.md'), '# design\n')
   writeFileSync(join(root, 'templates/gate.md'), '# gate\n')
+  writeFileSync(join(root, 'templates/one.md'), '# one\n')
+  writeFileSync(join(root, 'templates/two.md'), '# two\n')
   return root
 }
 
@@ -82,6 +85,52 @@ test('linear step failure does not advance', async () => {
   const runtime = new ProcessRuntime(instructions, new FakeExecutor({ only: { outcome: 'failed' } }), undefined, join(root, 'state'))
   const result = await runtime.start('fix bug', 'run-fail')
   assert.equal(result.state.status, 'failed')
+})
+test('emits wait/done events and writes evidence files', async () => {
+  const root = fixture(process)
+  const instructions = await loadProjectInstructions(root)
+  const events: string[] = []
+  const stateDir = join(root, 'state')
+  const runtime = new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), undefined, stateDir, event => events.push(event.kind))
+  const result = await runtime.start('fix bug', 'run-events')
+  assert.equal(result.state.status, 'done')
+  assert.deepEqual(events, ['done'])
+  assert.ok(existsSync(join(stateDir, 'run-events', 'step:classify:outcome.json')))
+  assert.equal(JSON.parse(readFileSync(join(stateDir, 'run-events', 'step:classify:outcome.json'), 'utf8')), 'simple')
+})
+test('unknown capability blocks', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    needs: [teleport]\n    writes: []\n    next: done\n`)
+  const instructions = await loadProjectInstructions(root)
+  const result = await new ProcessRuntime(instructions, new FakeExecutor({}), undefined, join(root, 'state')).start('fix bug', 'run-cap')
+  assert.equal(result.state.status, 'blocked')
+  assert.match(result.state.message ?? '', /missing capabilities/)
+})
+test('missing produces blocks', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    writes: []\n    produces: ["out/**"]\n    next: done\n`)
+  const instructions = await loadProjectInstructions(root)
+  const result = await new ProcessRuntime(instructions, new FakeExecutor({}), undefined, join(root, 'state')).start('fix bug', 'run-produces')
+  assert.equal(result.state.status, 'blocked')
+  assert.match(result.state.message ?? '', /missing produces/)
+})
+test('write violation rolls back', async () => {
+  const root = fixture(process)
+  const instructions = await loadProjectInstructions(root)
+  let rolledBack = false
+  const guard: WorkspaceGuard = { before: async () => ({}), verify: async () => ['src/evil.ts'], rollback: async () => { rolledBack = true } }
+  const result = await new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), guard, join(root, 'state')).start('fix bug', 'run-rollback')
+  assert.equal(result.state.status, 'blocked')
+  assert.equal(rolledBack, true)
+})
+test('two waits and a branch resume', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: first\nsteps:\n  - id: first\n    run: command:true\n    writes: []\n    next: one\n  - id: one\n    wait:\n      for: human\n      ask: templates/one.md\n      outcomes: [go, stop]\n      record: one\n    next:\n      - {on: go, goto: two}\n      - {on: stop, goto: done}\n  - id: two\n    wait:\n      for: human\n      ask: templates/two.md\n      outcomes: [finish]\n      record: two\n    next: finish\n  - id: finish\n    run: command:true\n    writes: []\n    next: done\n`)
+  const instructions = await loadProjectInstructions(root)
+  const runtime = new ProcessRuntime(instructions, new FakeExecutor({}), undefined, join(root, 'state'))
+  const first = await runtime.start('fix bug', 'run-two-waits')
+  assert.equal(first.wait?.step, 'one')
+  const second = await runtime.resume('run-two-waits', 'go')
+  assert.equal(second.wait?.step, 'two')
+  const done = await runtime.resume('run-two-waits', 'finish')
+  assert.equal(done.state.status, 'done')
 })
 test('declared failed transition is followed', async () => {
   const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    writes: []\n    next:\n      - {on: ok, goto: done}\n      - {on: failed, goto: done}\n`)

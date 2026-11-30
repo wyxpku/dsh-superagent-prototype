@@ -68,6 +68,7 @@ export function validateProcess(raw: unknown, path = '<process>'): ProcessDefini
     }
   }
   const notify = raw.notify === undefined ? [] : strings(raw.notify, 'notify', path)
+  for (const kind of notify) if (!['wait', 'done', 'blocked'].includes(kind)) throw new ProcessError(`notify kind is not wait/done/blocked: ${kind}`, path)
   const steps: ProcessStep[] = raw.steps.map((value, index) => {
     if (!isRecord(value)) throw new ProcessError(`steps[${index}] must be an object`, path)
     for (const key of Object.keys(value)) if (!stepKeys.has(key)) throw new ProcessError(`unknown step key: ${key}`, path)

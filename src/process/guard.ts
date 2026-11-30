@@ -61,4 +61,11 @@ export class GitWorkspaceGuard implements WorkspaceGuard {
     const patterns = writes.map(globToRegExp)
     return changed.filter(path => !patterns.some(pattern => pattern.test(path)))
   }
+
+  /** Restores the base commit and removes untracked files created during the run. Only safe because the run starts clean. */
+  async rollback(): Promise<void> {
+    if (!this.base) throw new Error('guard was not initialized')
+    await git(this.root, ['reset', '--hard', this.base])
+    await git(this.root, ['clean', '-fd'])
+  }
 }
