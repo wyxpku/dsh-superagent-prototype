@@ -530,10 +530,11 @@ Existing main Sessions on `standard` also need explicit timeouts for foreground 
 
 ### Executor tools
 
-Each Executor has six application tools:
+Each Executor has seven application tools:
 
 | Tool | Purpose |
 | --- | --- |
+| `orchestrator_process` | Dry-run/validate the project process contract; never executes a step |
 | `orchestrator_read` | Read resources available to its own Ticket |
 | `orchestrator_ack` | Acknowledge a request |
 | `orchestrator_report` | Report progress or an outcome, binding a pull request under the pull-request rules |

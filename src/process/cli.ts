@@ -69,7 +69,7 @@ async function main(): Promise<number> {
     const state = await readRun(stateDir, id)
     if (!state) throw new Error(`run not found: ${id}`)
     const instructions = await loadProjectInstructions(state.project)
-    const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(state.project), new GitWorkspaceGuard(state.project), stateDir)
+    const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(state.project), new GitWorkspaceGuard(state.project, state.base), stateDir)
     const result = await runtime.resume(id, outcome)
     printState(result.state, json)
     return result.state.status === 'blocked' || result.state.status === 'failed' ? 1 : 0

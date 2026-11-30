@@ -26,7 +26,7 @@ async function git(root: string, args: string[]): Promise<string> {
 /** A workspace guard backed by git. `before` pins the base HEAD and refuses a dirty start. */
 export class GitWorkspaceGuard implements WorkspaceGuard {
   private base?: string
-  constructor(private readonly root: string) {}
+  constructor(private readonly root: string, base?: string) { this.base = base }
 
   private async changedSince(base: string): Promise<Set<string>> {
     const [diff, status] = await Promise.all([

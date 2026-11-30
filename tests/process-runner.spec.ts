@@ -44,6 +44,16 @@ test('unexpected outcome fails closed', async () => {
   try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /unexpected outcome/) }
   finally { fake.restore() }
 })
+test('non-zero claude exit fails closed', async () => {
+  const fake = fakeClaude('exit 1')
+  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex']))) }
+  finally { fake.restore() }
+})
+test('OUTCOME: failed fails closed', async () => {
+  const fake = fakeClaude(`printf '%s' '{"result":"OUTCOME: failed"}'`)
+  try { await assert.rejects(() => new ClaudeSkillRunner(tmpdir()).run(context(['simple','complex'])), /returned failed/) }
+  finally { fake.restore() }
+})
 test('command runner reports ok and failed', async () => {
   const root = mkdtempSync(join(tmpdir(), 'command-'))
   const command: StepContext = { ...context([], []), step: { id: 'run', run: { kind: 'command', value: 'node -e "process.exit(0)"' }, needs: [], writes: [], produces: [], next: 'done' } }

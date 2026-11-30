@@ -7,6 +7,8 @@ import type { SourceContext } from '../../sources/host.ts'
 import { readResource, type ResourceHost } from '../resources.ts'
 import type { Store } from '../store.ts'
 import { reportRelay, threadFollowedNotice } from '../notices.ts'
+import { buildPlan } from '../../process/plan.ts'
+import { loadProjectInstructions } from '../../process/loader.ts'
 import type { Sessions } from '../sessions.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
@@ -23,6 +25,20 @@ export interface ExecutorToolsHost {
 export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
   const ticketId = ticket.id
   return [
+    tool({
+      name: 'orchestrator_process',
+      description: 'Dry-run and validate the project-defined process contract for this ticket\'s project. Read-only: it loads AGENTS.md and the exactly one superagent.process/v1 definition and returns the plan; it never executes a step, writes a file, pushes, or merges.',
+      schema: z.object({
+        op: z.enum(['dry-run', 'validate']).default('dry-run').describe('dry-run returns the plan; validate only checks the contract.'),
+        project: z.string().optional().describe('Project root; omit to use the execution directory.'),
+      }).strict(),
+      execute: async args => {
+        const root = args.project ?? process.env.DSH_SUPERAGENT_DIR ?? ticket.execution?.directory
+        if (!root) throw new Error('no project root: pass project or set DSH_SUPERAGENT_DIR')
+        const instructions = await loadProjectInstructions(root)
+        return { op: args.op, ...buildPlan(instructions) }
+      },
+    }),
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
       true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),
     tool({

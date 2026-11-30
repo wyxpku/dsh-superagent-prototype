@@ -97,6 +97,7 @@ export interface RunState {
   id: string
   project: string
   commit?: string
+  base?: string
   process: string
   status: RunStatus
   current: string

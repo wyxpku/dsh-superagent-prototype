@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { loadProjectInstructions } from '../src/process/loader.ts'
 import { ProcessRuntime } from '../src/process/runtime.ts'
+import { GitWorkspaceGuard } from '../src/process/guard.ts'
+import { execFileSync } from 'node:child_process'
 import type { StepExecutor, StepResult, WorkspaceGuard } from '../src/process/types.ts'
 
 function fixture(process: string): string {
@@ -73,6 +75,28 @@ test('complex path waits and resumes', async () => {
   const resumed = await runtime.resume('run-2', 'approved')
   assert.equal(resumed.state.status, 'done')
   assert.equal(resumed.state.evidence.gate, 'approved')
+})
+test('linear step failure does not advance', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    writes: []\n    next: done\n`)
+  const instructions = await loadProjectInstructions(root)
+  const runtime = new ProcessRuntime(instructions, new FakeExecutor({ only: { outcome: 'failed' } }), undefined, join(root, 'state'))
+  const result = await runtime.start('fix bug', 'run-fail')
+  assert.equal(result.state.status, 'failed')
+})
+test('resume after an allowed write does not require a clean tree', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: write\nsteps:\n  - id: write\n    run: command:true\n    writes: ["out.txt"]\n    next: gate\n  - id: gate\n    wait:\n      for: human\n      ask: templates/gate.md\n      outcomes: [approved]\n      record: gate\n    next: done\n`)
+  execFileSync('git', ['-C', root, 'init', '-q'])
+  execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.com'])
+  execFileSync('git', ['-C', root, 'config', 'user.name', 'test'])
+  execFileSync('git', ['-C', root, 'add', '.'])
+  execFileSync('git', ['-C', root, 'commit', '-qm', 'base'])
+  const instructions = await loadProjectInstructions(root)
+  const stateDir = mkdtempSync(join(tmpdir(), 'process-state-'))
+  const first = await new ProcessRuntime(instructions, new FakeExecutor({ write: { outcome: 'done' } }), new GitWorkspaceGuard(root), stateDir).start('fix bug', 'run-write')
+  assert.equal(first.state.status, 'waiting')
+  const guard = new GitWorkspaceGuard(root, first.state.base)
+  const resumed = await new ProcessRuntime(instructions, new FakeExecutor({}), guard, stateDir).resume('run-write', 'approved')
+  assert.equal(resumed.state.status, 'done')
 })
 test('bad resume outcome fails', async () => {
   const root = fixture(process)

@@ -104,6 +104,7 @@ export class ProcessRuntime {
       let result: StepResult
       try {
         before = await this.guard?.before()
+        if (before?.base) { state.base = before.base; await this.save(state) }
         result = await this.executor.run({
           project: state.project,
           ...(state.commit ? { commit: state.commit } : {}),
@@ -129,6 +130,9 @@ export class ProcessRuntime {
       const entry: HistoryEntry = { step: step.id, outcome: result.outcome, at: new Date().toISOString(), ...(result.evidence ? { evidence: result.evidence } : {}) }
       state.history.push(entry)
       const next = this.target(step, result.outcome)
+      if ((result.outcome === 'failed' || result.outcome === 'blocked') && typeof step.next === 'string') {
+        return this.terminate(state, result.outcome, `step ${step.id} returned ${result.outcome}`)
+      }
       if (!next) {
         if (result.outcome === 'blocked' || result.outcome === 'failed') return this.terminate(state, result.outcome, `step ${step.id} returned ${result.outcome}`)
         return this.terminate(state, 'blocked', `step ${step.id} has no transition for outcome ${result.outcome}`)
