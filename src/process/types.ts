@@ -80,3 +80,58 @@ export interface ProcessPlan {
   waits: string[]
   files: string[]
 }
+
+/** Durable run status. */
+export type RunStatus = 'running' | 'waiting' | 'done' | 'blocked' | 'failed'
+
+/** One executed step in a run history. */
+export interface HistoryEntry {
+  step: string
+  outcome: string
+  at: string
+  evidence?: Record<string, string>
+}
+
+/** Serializable run state; the runtime never interprets step ids or outcomes beyond the contract. */
+export interface RunState {
+  id: string
+  project: string
+  commit?: string
+  process: string
+  status: RunStatus
+  current: string
+  pending?: { step: string; ask: string; outcomes: string[]; record: string }
+  evidence: Record<string, string>
+  history: HistoryEntry[]
+  message?: string
+}
+
+/** What a step runner receives; no process-specific business terms. */
+export interface StepContext {
+  project: string
+  commit?: string
+  process: string
+  files: string[]
+  runId: string
+  step: ProcessStep
+  evidence: Record<string, string>
+  outcomes: string[]
+}
+
+/** Result of one step. `outcome` must match a declared transition or `done`. */
+export interface StepResult {
+  outcome: string
+  evidence?: Record<string, string>
+  output?: string
+}
+
+/** Executes one run step. */
+export interface StepExecutor {
+  run(context: StepContext): Promise<StepResult>
+}
+
+/** Optional write-scope guard around one step. */
+export interface WorkspaceGuard {
+  before(): Promise<Record<string, string>>
+  verify(before: Record<string, string>, writes: string[]): Promise<string[]>
+}

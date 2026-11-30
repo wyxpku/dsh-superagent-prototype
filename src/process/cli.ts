@@ -1,9 +1,13 @@
 #!/usr/bin/env node
-/** CLI for the project-agnostic runtime: dry-run loads AGENTS.md/process.yaml and prints the plan; it never executes a step. */
+/** CLI for the project-agnostic runtime: dry-run, run, resume, status. It never merges or pushes. */
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { loadProjectInstructions, InstructionsError } from './loader.ts'
 import { buildPlan, formatPlan } from './plan.ts'
+import { ProcessRuntime } from './runtime.ts'
+import { DefaultStepExecutor } from './runner.ts'
+import { GitWorkspaceGuard } from './guard.ts'
+import { defaultStateDir, readRun } from './state.ts'
 
 function value(args: string[], name: string): string | undefined {
   const index = args.indexOf(name)
@@ -13,22 +17,73 @@ function value(args: string[], name: string): string | undefined {
   return next
 }
 
+function printState(state: Awaited<ReturnType<ProcessRuntime['start']>>['state'], json: boolean): void {
+  if (json) { console.log(JSON.stringify(state, null, 2)); return }
+  console.log(`run: ${state.id}`)
+  console.log(`status: ${state.status}`)
+  console.log(`current: ${state.current}`)
+  if (state.message) console.log(`message: ${state.message}`)
+  if (state.pending) {
+    console.log(`waiting: ${state.pending.step}`)
+    console.log(`ask: ${state.pending.ask}`)
+    console.log(`outcomes: ${state.pending.outcomes.join(', ')}`)
+    console.log(`resume: superagent-process resume --run ${state.id} --outcome <${state.pending.outcomes.join('|')}>`)
+  }
+  if (state.history.length) {
+    console.log('history:')
+    for (const entry of state.history) console.log(`  - ${entry.step}: ${entry.outcome}`)
+  }
+}
+
 async function main(): Promise<number> {
   const args = process.argv.slice(2)
   const command = args[0] && !args[0].startsWith('--') ? args[0] : 'dry-run'
   if (command === '--help' || command === '-h' || command === 'help') {
-    console.log('usage: superagent-process dry-run --project <root> [--json]\n       superagent-process validate --project <root>')
+    console.log('usage: superagent-process dry-run --project <root> [--json]\n       superagent-process validate --project <root>\n       superagent-process run --project <root> [--run-id <id>] [--json] [--model <id>]\n       superagent-process resume --run <id> --outcome <outcome> [--json]\n       superagent-process status --run <id> [--json]')
     return 0
   }
-  if (command !== 'dry-run' && command !== 'validate') throw new Error(`unknown command: ${command}`)
-  const project = value(args, '--project')
-  if (!project) throw new Error('--project is required')
-  const root = realpathSync(resolve(project))
-  const instructions = await loadProjectInstructions(root)
-  const plan = buildPlan(instructions)
-  if (args.includes('--json')) console.log(JSON.stringify(plan, null, 2))
-  else console.log(formatPlan(plan))
-  return 0
+  const json = args.includes('--json')
+  const stateDir = value(args, '--state-dir') || defaultStateDir()
+  if (command === 'dry-run' || command === 'validate') {
+    const project = value(args, '--project')
+    if (!project) throw new Error('--project is required')
+    const instructions = await loadProjectInstructions(realpathSync(resolve(project)))
+    const plan = buildPlan(instructions)
+    console.log(json ? JSON.stringify(plan, null, 2) : formatPlan(plan))
+    return 0
+  }
+  if (command === 'status') {
+    const id = value(args, '--run')
+    if (!id) throw new Error('--run is required')
+    const state = await readRun(stateDir, id)
+    if (!state) throw new Error(`run not found: ${id}`)
+    printState(state, json)
+    return 0
+  }
+  if (command === 'resume') {
+    const id = value(args, '--run')
+    const outcome = value(args, '--outcome')
+    if (!id || !outcome) throw new Error('--run and --outcome are required')
+    const state = await readRun(stateDir, id)
+    if (!state) throw new Error(`run not found: ${id}`)
+    const instructions = await loadProjectInstructions(state.project)
+    const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(state.project), new GitWorkspaceGuard(state.project), stateDir)
+    const result = await runtime.resume(id, outcome)
+    printState(result.state, json)
+    return result.state.status === 'blocked' || result.state.status === 'failed' ? 1 : 0
+  }
+  if (command === 'run') {
+    const project = value(args, '--project')
+    if (!project) throw new Error('--project is required')
+    const root = realpathSync(resolve(project))
+    const instructions = await loadProjectInstructions(root)
+    const model = value(args, '--model')
+    const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(root, model), new GitWorkspaceGuard(root), stateDir)
+    const result = await runtime.start(value(args, '--run-id'))
+    printState(result.state, json)
+    return result.state.status === 'blocked' || result.state.status === 'failed' ? 1 : 0
+  }
+  throw new Error(`unknown command: ${command}`)
 }
 
 main().then(code => process.exit(code)).catch((error: unknown) => {
