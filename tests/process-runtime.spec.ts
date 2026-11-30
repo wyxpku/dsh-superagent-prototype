@@ -1,13 +1,12 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { loadProjectInstructions } from '../src/process/loader.ts'
 import { ProcessRuntime } from '../src/process/runtime.ts'
 import { GitWorkspaceGuard } from '../src/process/guard.ts'
 import { DefaultStepExecutor } from '../src/process/runner.ts'
-import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import type { StepExecutor, StepResult, WorkspaceGuard } from '../src/process/types.ts'
 
@@ -225,6 +224,18 @@ test('retry re-runs the failed step', async () => {
   assert.equal(first.state.status, 'failed')
   const second = await runtime.retry('run-retry')
   assert.equal(second.state.status, 'done')
+})
+test('retry force clears a stale run lock', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    writes: []\n    next: done\n`)
+  const instructions = await loadProjectInstructions(root)
+  const stateDir = join(root, 'state')
+  let attempt = 0
+  const executor = { run: async () => ({ outcome: ++attempt === 1 ? 'failed' : 'ok' }) }
+  const runtime = new ProcessRuntime(instructions, executor, undefined, stateDir)
+  await runtime.start('fix bug', 'run-force')
+  mkdirSync(join(stateDir, 'run-force.lock'), { recursive: true })
+  const result = await runtime.retry('run-force', true)
+  assert.equal(result.state.status, 'done')
 })
 test('two waits and a branch resume', async () => {
   const root = fixture(`contract: superagent.process/v1\nentry: first\nsteps:\n  - id: first\n    run: command:true\n    writes: []\n    next: one\n  - id: one\n    wait:\n      for: human\n      ask: templates/one.md\n      outcomes: [go, stop]\n      record: one\n    next:\n      - {on: go, goto: two}\n      - {on: stop, goto: done}\n  - id: two\n    wait:\n      for: human\n      ask: templates/two.md\n      outcomes: [finish]\n      record: two\n    next: finish\n  - id: finish\n    run: command:true\n    writes: []\n    next: done\n`)

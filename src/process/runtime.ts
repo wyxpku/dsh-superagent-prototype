@@ -1,5 +1,5 @@
 /** Executes a validated process contract; it only matches step ids/outcomes as opaque strings. */
-import { mkdirSync, readdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { lockSync } from 'proper-lockfile'
 import type { HistoryEntry, NextOn, ProcessEvent, ProcessEventListener, ProcessStep, ProjectInstructions, RunState, StepExecutor, StepResult, WorkspaceGuard } from './types.ts'
 import { defaultStateDir, newRunId, readRun, writeRun } from './state.ts'
@@ -86,6 +86,7 @@ export class ProcessRuntime {
 
   /** Retries a failed/blocked run, or a crashed `running` run with force; it re-runs the current step. */
   async retry(id: string, force = false): Promise<AdvanceResult> {
+    if (force) rmSync(`${join(this.stateDir, id)}.lock`, { recursive: true, force: true })
     const release = this.lock(id)
     try {
       const state = await readRun(this.stateDir, id)
