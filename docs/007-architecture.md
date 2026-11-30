@@ -366,6 +366,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/process/index.ts` | Re-exports the process loader, validator, planner and types |
 | `src/process/state.ts` | Durable run state outside the project: atomic write, read, list, new run id |
 | `src/process/evidence.ts` | Per-run evidence files (`<state-dir>/<run-id>/<key>.json`, 0600) |
+| `src/process/isolation.ts` | `isolation: fresh`: detached worktree per step, copy declared writes back |
 | `src/process/guard.ts` | Git write-scope guard: clean start, base HEAD, scoped rollback of violating paths, glob matching |
 | `src/process/runner.ts` | `CommandRunner`, `ClaudeSkillRunner`, and `ClaudeTeamRunner` for parallel role subagents |
 | `src/process/runtime.ts` | `ProcessRuntime`: step loop, wait/resume, evidence, history, terminal states |

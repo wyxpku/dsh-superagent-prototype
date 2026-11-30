@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { loadProjectInstructions } from '../src/process/loader.ts'
 import { ProcessRuntime } from '../src/process/runtime.ts'
 import { GitWorkspaceGuard } from '../src/process/guard.ts'
+import { DefaultStepExecutor } from '../src/process/runner.ts'
 import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import type { StepExecutor, StepResult, WorkspaceGuard } from '../src/process/types.ts'
@@ -117,6 +118,32 @@ test('write violation rolls back', async () => {
   const result = await new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), guard, join(root, 'state')).start('fix bug', 'run-rollback')
   assert.equal(result.state.status, 'blocked')
   assert.equal(rolledBack, true)
+})
+test('fresh isolation copies declared outputs back and discards the worktree', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:node -e "require('fs').writeFileSync('out.txt','fresh')"\n    isolation: fresh\n    writes: ["out.txt"]\n    next: done\n`)
+  execFileSync('git', ['-C', root, 'init', '-q'])
+  execFileSync('git', ['-C', root, 'config', 'user.email', 't@e.com'])
+  execFileSync('git', ['-C', root, 'config', 'user.name', 't'])
+  execFileSync('git', ['-C', root, 'add', '.'])
+  execFileSync('git', ['-C', root, 'commit', '-qm', 'base'])
+  const instructions = await loadProjectInstructions(root)
+  const stateDir = mkdtempSync(join(tmpdir(), 'fresh-state-'))
+  const result = await new ProcessRuntime(instructions, new DefaultStepExecutor(root), new GitWorkspaceGuard(root), stateDir).start('fix bug', 'run-fresh')
+  assert.equal(result.state.status, 'done')
+  assert.equal(readFileSync(join(root, 'out.txt'), 'utf8'), 'fresh')
+  assert.equal(existsSync(join(stateDir, 'worktrees', 'run-fresh', 'only')), false)
+})
+test('fresh isolation rejects an undeclared path', async () => {
+  const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:node -e "require('fs').writeFileSync('evil.txt','x')"\n    isolation: fresh\n    writes: ["out.txt"]\n    next: done\n`)
+  execFileSync('git', ['-C', root, 'init', '-q'])
+  execFileSync('git', ['-C', root, 'config', 'user.email', 't@e.com'])
+  execFileSync('git', ['-C', root, 'config', 'user.name', 't'])
+  execFileSync('git', ['-C', root, 'add', '.'])
+  execFileSync('git', ['-C', root, 'commit', '-qm', 'base'])
+  const instructions = await loadProjectInstructions(root)
+  const result = await new ProcessRuntime(instructions, new DefaultStepExecutor(root), new GitWorkspaceGuard(root), mkdtempSync(join(tmpdir(), 'fresh-state-'))).start('fix bug', 'run-fresh-bad')
+  assert.equal(result.state.status, 'blocked')
+  assert.equal(existsSync(join(root, 'evil.txt')), false)
 })
 test('resume refuses a changed process definition', async () => {
   const root = fixture(process)

@@ -5,6 +5,8 @@ import type { HistoryEntry, NextOn, ProcessEvent, ProcessStep, ProjectInstructio
 import { defaultStateDir, newRunId, readRun, writeRun } from './state.ts'
 import { EvidenceStore } from './evidence.ts'
 import { CAPABILITIES } from './contract.ts'
+import { FreshWorkspace } from './isolation.ts'
+import { join } from 'node:path'
 import { globToRegExp } from './guard.ts'
 
 const MAX_STEPS = 200
@@ -130,11 +132,17 @@ export class ProcessRuntime {
       await this.save(state)
       let before: Record<string, string> | undefined
       let result: StepResult
+      let fresh: FreshWorkspace | undefined
       try {
         before = await this.guard?.before()
         if (before?.base) { state.base = before.base; await this.save(state) }
+        let workRoot = state.project
+        if (step.isolation === 'fresh') {
+          fresh = new FreshWorkspace(state.project, join(this.stateDir, 'worktrees', state.id, step.id))
+          workRoot = await fresh.create()
+        }
         result = await this.executor.run({
-          project: state.project,
+          project: workRoot,
           ...(state.commit ? { commit: state.commit } : {}),
           process: state.process,
           files: this.instructions.files.map(file => file.path),
@@ -146,6 +154,10 @@ export class ProcessRuntime {
           input: state.input,
           delivery: this.instructions.process.delivery,
         })
+        if (fresh) {
+          const violations = await fresh.apply(step.writes)
+          if (violations.length) return this.terminate(state, 'blocked', `fresh write scope violated: ${violations.join(', ')}`)
+        }
       } catch (error) {
         if (before && this.guard) {
           try {
@@ -154,6 +166,8 @@ export class ProcessRuntime {
           } catch { /* keep the original failure */ }
         }
         return this.terminate(state, 'failed', error instanceof Error ? error.message : String(error))
+      } finally {
+        await fresh?.remove()
       }
       try {
         if (before && this.guard) {

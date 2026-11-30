@@ -1,0 +1,84 @@
+/** Fresh isolation: run one step in a detached git worktree, then copy only its declared outputs back. */
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { dirname, join, relative } from 'node:path'
+import { globToRegExp } from './guard.ts'
+
+const run = promisify(execFile)
+
+async function git(root: string, args: string[]): Promise<string> {
+  const { stdout } = await run('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
+  return stdout
+}
+
+/** One detached worktree for a fresh step. */
+export class FreshWorkspace {
+  private created = false
+  private base = ''
+  constructor(
+    private readonly root: string,
+    private readonly directory: string,
+  ) {}
+
+  /** Creates a worktree at HEAD and returns its path. */
+  async create(): Promise<string> {
+    await rm(this.directory, { recursive: true, force: true })
+    await mkdir(dirname(this.directory), { recursive: true, mode: 0o700 })
+    const head = (await git(this.root, ['rev-parse', 'HEAD'])).trim()
+    this.base = head
+    await git(this.root, ['worktree', 'add', '--detach', this.directory, head])
+    this.created = true
+    return this.directory
+  }
+
+  /** Files changed in the worktree since its base; the worktree starts at HEAD. */
+  private async changed(): Promise<string[]> {
+    const base = this.base
+    const [diff, status] = await Promise.all([
+      git(this.directory, ['diff', '--name-only', '-z', base]),
+      git(this.directory, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
+    ])
+    const changed = new Set(diff.split('\0').filter(Boolean))
+    for (const line of status.split('\0')) {
+      if (!line) continue
+      const path = line.slice(3)
+      if (path) changed.add(path)
+    }
+    return [...changed]
+  }
+
+  /**
+   * Copies changed files that match `writes` into the main worktree.
+   * Returns violating paths; when non-empty nothing is copied.
+   */
+  async apply(writes: string[]): Promise<string[]> {
+    const changed = await this.changed()
+    const patterns = writes.map(globToRegExp)
+    const violations = changed.filter(path => !patterns.some(pattern => pattern.test(path)))
+    if (violations.length) return violations
+    for (const path of changed) {
+      const source = join(this.directory, path)
+      const target = join(this.root, path)
+      try {
+        await mkdir(dirname(target), { recursive: true })
+        await copyFile(source, target)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') await rm(target, { force: true })
+        else throw error
+      }
+    }
+    return []
+  }
+
+  /** Removes the worktree and its directory. */
+  async remove(): Promise<void> {
+    if (!this.created) return
+    this.created = false
+    try { await git(this.root, ['worktree', 'remove', '--force', this.directory]) } catch { /* already gone */ }
+    await rm(this.directory, { recursive: true, force: true })
+  }
+
+  /** Path relative to the main root, for messages. */
+  relative(path: string): string { return relative(this.root, path) }
+}
