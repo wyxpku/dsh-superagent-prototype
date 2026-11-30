@@ -100,10 +100,7 @@ test('emits wait/done events and writes evidence files', async () => {
 })
 test('unknown capability blocks', async () => {
   const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    needs: [teleport]\n    writes: []\n    next: done\n`)
-  const instructions = await loadProjectInstructions(root)
-  const result = await new ProcessRuntime(instructions, new FakeExecutor({}), undefined, join(root, 'state')).start('fix bug', 'run-cap')
-  assert.equal(result.state.status, 'blocked')
-  assert.match(result.state.message ?? '', /missing capabilities/)
+  await assert.rejects(() => loadProjectInstructions(root), /unknown capability/)
 })
 test('missing produces blocks', async () => {
   const root = fixture(`contract: superagent.process/v1\nentry: only\nsteps:\n  - id: only\n    run: command:true\n    writes: []\n    produces: ["out/**"]\n    next: done\n`)

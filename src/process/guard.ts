@@ -1,4 +1,4 @@
-/** Git-based write-scope guard. It requires a clean worktree at the first step and detects changes since the base HEAD; it never rolls back. */
+/** Git write-scope guard: clean start, base HEAD, per-step changed paths, and scoped rollback of violating paths. */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { WorkspaceGuard } from './types.ts'
@@ -11,7 +11,9 @@ export function globToRegExp(glob: string): RegExp {
   for (let i = 0; i < glob.length; i++) {
     const char = glob[i]!
     if (char === '*') {
-      if (glob[i + 1] === '*') { out += '.*'; i++ } else out += '[^/]*'
+      if (glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') { out += '(?:.*/)?'; i += 2 } else { out += '.*'; i++ }
+      } else out += '[^/]*'
     } else if (char === '?') out += '[^/]'
     else out += char.replace(/[.+^${}()|[\]\\]/g, '\\$&')
   }
@@ -62,10 +64,17 @@ export class GitWorkspaceGuard implements WorkspaceGuard {
     return changed.filter(path => !patterns.some(pattern => pattern.test(path)))
   }
 
-  /** Restores the base commit and removes untracked files created during the run. Only safe because the run starts clean. */
-  async rollback(): Promise<void> {
+  /** Restores only the violating paths to the base commit; other step output and human edits stay. */
+  async rollback(violations: string[]): Promise<void> {
     if (!this.base) throw new Error('guard was not initialized')
-    await git(this.root, ['reset', '--hard', this.base])
-    await git(this.root, ['clean', '-fd'])
+    for (const path of violations) {
+      const clean = path.replace(/ changed in a read-only step$/, '')
+      try {
+        await git(this.root, ['checkout', this.base, '--', clean])
+      } catch {
+        const { rm } = await import('node:fs/promises')
+        await rm(`${this.root}/${clean}`, { force: true, recursive: true })
+      }
+    }
   }
 }

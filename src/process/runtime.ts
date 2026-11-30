@@ -4,10 +4,10 @@ import { lockSync } from 'proper-lockfile'
 import type { HistoryEntry, NextOn, ProcessEvent, ProcessStep, ProjectInstructions, RunState, StepExecutor, StepResult, WorkspaceGuard } from './types.ts'
 import { defaultStateDir, newRunId, readRun, writeRun } from './state.ts'
 import { EvidenceStore } from './evidence.ts'
+import { CAPABILITIES } from './contract.ts'
 import { globToRegExp } from './guard.ts'
 
 const MAX_STEPS = 200
-const CAPABILITIES = new Set(['claude_code', 'agent_team', 'subagent_claude_code', 'shell'])
 
 /** Result of advancing a run: either waiting for a human, or terminated. */
 export interface AdvanceResult {
@@ -129,31 +129,39 @@ export class ProcessRuntime {
       } catch (error) {
         return this.terminate(state, 'failed', error instanceof Error ? error.message : String(error))
       }
-      if (before && this.guard) {
-        const violations = await this.guard.verify(before, step.writes)
-        if (violations.length) {
-          await this.guard.rollback?.()
-          return this.terminate(state, 'blocked', `write scope violated: ${violations.join(', ')}`)
+      try {
+        if (before && this.guard) {
+          const violations = await this.guard.verify(before, step.writes)
+          if (violations.length) {
+            await this.guard.rollback?.(violations)
+            return this.terminate(state, 'blocked', `write scope violated: ${violations.join(', ')}`)
+          }
         }
-      }
-      if (step.produces.length) {
-        const files = listFiles(state.project)
-        const missingProducts = step.produces.filter(pattern => !files.some(file => globToRegExp(pattern).test(file)))
-        if (missingProducts.length) return this.terminate(state, 'blocked', `missing produces: ${missingProducts.join(', ')}`)
-      }
-      for (const [key, value] of Object.entries(result.evidence ?? {})) {
-        state.evidence[key] = value
-        await this.evidence.write(state.id, key, value)
-      }
-      state.evidence[`step:${step.id}:outcome`] = result.outcome
-      await this.evidence.write(state.id, `step:${step.id}:outcome`, result.outcome)
-      if (result.output) {
-        state.evidence[`step:${step.id}:output`] = result.output
-        await this.evidence.write(state.id, `step:${step.id}:output`, result.output)
+        for (const [key, value] of Object.entries(result.evidence ?? {})) {
+          state.evidence[key] = value
+          await this.evidence.write(state.id, key, value)
+        }
+        state.evidence[`step:${step.id}:outcome`] = result.outcome
+        await this.evidence.write(state.id, `step:${step.id}:outcome`, result.outcome)
+        if (result.output) {
+          state.evidence[`step:${step.id}:output`] = result.output
+          await this.evidence.write(state.id, `step:${step.id}:output`, result.output)
+        }
+      } catch (error) {
+        return this.terminate(state, 'failed', error instanceof Error ? error.message : String(error))
       }
       const entry: HistoryEntry = { step: step.id, outcome: result.outcome, at: new Date().toISOString(), ...(result.evidence ? { evidence: result.evidence } : {}) }
       state.history.push(entry)
       const next = this.target(step, result.outcome)
+      if (next && result.outcome !== 'failed' && result.outcome !== 'blocked' && step.produces.length) {
+        try {
+          const files = listFiles(state.project)
+          const missingProducts = step.produces.filter(pattern => !files.some(file => globToRegExp(pattern).test(file)))
+          if (missingProducts.length) return this.terminate(state, 'blocked', `missing produces: ${missingProducts.join(', ')}`)
+        } catch (error) {
+          return this.terminate(state, 'failed', error instanceof Error ? error.message : String(error))
+        }
+      }
       if ((result.outcome === 'failed' || result.outcome === 'blocked') && typeof step.next === 'string') {
         return this.terminate(state, result.outcome, `step ${step.id} returned ${result.outcome}`)
       }
@@ -181,7 +189,7 @@ export class ProcessRuntime {
   private emit(event: ProcessEvent): void {
     const notify = this.instructions.process.notify
     if (notify.length && !notify.includes(event.kind)) return
-    this.events?.(event)
+    try { this.events?.(event) } catch { /* notification failure must not corrupt the run */ }
   }
 
   private evidenceFor(state: RunState, key: string): Promise<string> { return this.evidence.write(state.id, key, state.evidence[key]) }

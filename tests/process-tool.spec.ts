@@ -27,4 +27,5 @@ test('orchestrator_process dry-runs the ticket project', async () => {
   const result = await tool.execute({ op: 'dry-run', project: root }, new AbortController().signal) as { entry: string; steps: unknown[] }
   assert.equal(result.entry, 'only')
   assert.equal(result.steps.length, 1)
+  await assert.rejects(() => tool.execute({ op: 'dry-run', project: '/etc' }, new AbortController().signal), /inside the ticket execution directory/)
 })

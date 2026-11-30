@@ -4,6 +4,7 @@ import { liveTicket, type EngineForExecutor, type Ticket } from '../../core/inde
 import { IM_WORDS } from '../../infra/text.ts'
 import { claimPull, readPull } from '../../sources/github-pull.ts'
 import type { SourceContext } from '../../sources/host.ts'
+import { relative, resolve } from 'node:path'
 import { readResource, type ResourceHost } from '../resources.ts'
 import type { Store } from '../store.ts'
 import { reportRelay, threadFollowedNotice } from '../notices.ts'
@@ -33,8 +34,11 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         project: z.string().optional().describe('Project root; omit to use the execution directory.'),
       }).strict(),
       execute: async args => {
-        const root = args.project ?? ticket.execution?.directory ?? process.env.DSH_SUPERAGENT_DIR
-        if (!root) throw new Error('no project root: pass project or set DSH_SUPERAGENT_DIR')
+        const base = ticket.execution?.directory ?? process.env.DSH_SUPERAGENT_DIR
+        if (!base) throw new Error('no ticket execution directory')
+        const root = args.project ? resolve(base, args.project) : resolve(base)
+        const rel = relative(resolve(base), root)
+        if (rel.startsWith('..')) throw new Error('project must be inside the ticket execution directory')
         const instructions = await loadProjectInstructions(root)
         return { op: args.op, ...buildPlan(instructions) }
       },

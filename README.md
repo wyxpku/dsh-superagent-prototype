@@ -51,9 +51,9 @@ node lib/process-cli.js resume --run <id> --outcome <outcome>
 node lib/process-cli.js status --run <id>
 ```
 
-`command:` steps run the project command; `skill:` steps invoke Claude Code with the project instructions, the task input and the skill path. A skill reports its result on the last line as `OUTCOME: <token>`; a missing outcome, `is_error`, a non-zero exit or a timeout fails the run closed. `writes` is checked from the base HEAD and `git status`; a read-only step that changes files is blocked, but changes are not rolled back. State defaults to `$XDG_STATE_HOME/dsh-superagent/process` (or `~/.cache/dsh-superagent/process`).
+`command:` steps run the project command; `skill:` steps invoke Claude Code with the project instructions, the task input and the skill path. A skill reports its result on the last line as `OUTCOME: <token>`; a missing outcome, `is_error`, a non-zero exit or a timeout fails the run closed. `writes` is checked from the base HEAD and `git status`; a read-only step that changes files is blocked and only the violating paths are restored to the base; allowed output and human edits stay. State defaults to `$XDG_STATE_HOME/dsh-superagent/process` (or `~/.cache/dsh-superagent/process`).
 
-P1 treats `needs`, `isolation`, `produces` and `notify` as informational; `agent_team` is not a separate executor yet. A crash leaves the run `running`; there is no automatic retry.
+`needs` is validated, `produces` is checked after a successful transition, and `wait`/`done`/`blocked` events are emitted. `isolation` is informational; `agent_team` is delegated to Claude Code rather than a separate executor. A crash leaves the run `running`; there is no automatic retry.
 
 
 ## License

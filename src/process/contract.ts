@@ -9,6 +9,7 @@ export class ProcessError extends Error {
   }
 }
 
+export const CAPABILITIES = new Set(['claude_code', 'agent_team', 'subagent_claude_code', 'shell'])
 const topKeys = new Set(['contract', 'entry', 'delivery', 'steps', 'notify'])
 const stepKeys = new Set(['id', 'run', 'wait', 'needs', 'isolation', 'writes', 'produces', 'next'])
 const reserved = new Set(['done', 'blocked'])
@@ -77,6 +78,7 @@ export function validateProcess(raw: unknown, path = '<process>'): ProcessDefini
     const hasRun = value.run !== undefined, hasWait = value.wait !== undefined
     if (hasRun === hasWait) throw new ProcessError(`step ${value.id} must have exactly one of run/wait`, path)
     const needs = value.needs === undefined ? [] : strings(value.needs, 'needs', path)
+    for (const need of needs) if (!CAPABILITIES.has(need)) throw new ProcessError(`step ${value.id} needs unknown capability: ${need}`, path)
     if (value.isolation !== undefined && value.isolation !== 'fresh' && value.isolation !== 'shared') throw new ProcessError(`step ${value.id} isolation must be fresh or shared`, path)
     const writes = value.writes === undefined ? [] : strings(value.writes, `step ${value.id} writes`, path)
     if (hasRun && value.writes === undefined) throw new ProcessError(`step ${value.id} writes must be a non-empty string array`, path)
