@@ -19,7 +19,7 @@ export class ProcessWatcher {
   private timer?: NodeJS.Timeout
   private readonly seen = new Map<string, string>()
   constructor(
-    private readonly sessions: Pick<Sessions, 'notify'>,
+    private readonly sessions: Pick<Sessions, 'notify' | 'relay'>,
     private readonly directory = defaultStateDir(),
     private readonly interval = POLL_MS,
     private readonly projectOf?: (ticket: string) => string | undefined,
@@ -51,7 +51,12 @@ export class ProcessWatcher {
       const signature = `${state.status}:${state.current}:${state.pending?.step ?? ''}:${state.message ?? ''}`
       if (this.seen.get(state.id) === signature) continue
       try {
-        this.sessions.notify(`process:${state.ticket}:${state.id}`, { run: state.id, ticket: state.ticket, status: state.status, current: state.current }, summary(state))
+        const text = summary(state)
+        const request = `process:${state.ticket}:${state.id}:${signature}`
+        // A relay wakes the orchestrator so it can surface the wait/blocked state to a person; the notice remains visible
+        // in the panel without waking it for plain completions.
+        if (state.status === 'waiting' || state.status === 'blocked' || state.status === 'failed') this.sessions.relay(request, text)
+        else this.sessions.notify(request, { run: state.id, ticket: state.ticket, status: state.status, current: state.current }, text)
         this.seen.set(state.id, signature)
       } catch { /* the run store is the source of truth; a failed notice is retried on the next poll */ }
     }

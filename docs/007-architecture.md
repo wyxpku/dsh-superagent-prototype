@@ -368,7 +368,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/process/evidence.ts` | Per-run evidence files (`<state-dir>/<run-id>/<key>.json`, 0600) |
 | `src/process/isolation.ts` | `isolation: fresh`: detached worktree per step, copy declared writes back |
 | `src/process/notify.ts` | `CommandNotifier`: sends each wait/done/blocked event as JSON to a project-supplied command |
-| `src/app/process-watch.ts` | Watches ticket-tagged process runs and notifies the orchestrator on wait/done/blocked |
+| `src/app/process-watch.ts` | Watches ticket-tagged runs; wait/blocked relay wakes the orchestrator, done is a notice |
 | `src/process/guard.ts` | Git write-scope guard: clean start, base HEAD, scoped rollback of violating paths, glob matching |
 | `src/process/runner.ts` | `CommandRunner`, `ClaudeSkillRunner`, and `ClaudeTeamRunner` for parallel role subagents |
 | `src/process/runtime.ts` | `ProcessRuntime`: step loop, wait/resume, evidence, history, terminal states |

@@ -52,7 +52,7 @@ node lib/process-cli.js status --run <id>
 
 # Add --notify "<command>" to send each event as JSON on that command's stdin.
 # Tag a run with --ticket <id> (or DSH_SUPERAGENT_TICKET); the running service
-# watches the process state directory and notifies the orchestrator.
+# watches the process state directory; wait/blocked wake the orchestrator, done is a panel notice.
 # Add --events to run/resume/retry to print wait/done/blocked JSON lines on stderr.
 ```
 
