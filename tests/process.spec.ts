@@ -85,6 +85,18 @@ test('unknown next target blocks', () => {
     steps: [{ id: 'a', run: 'command:true', writes: [], next: 'missing' }],
   }), ProcessError)
 })
+test('role writes must be inside step writes', () => {
+  assert.throws(() => validateProcess({
+    contract: 'superagent.process/v1', entry: 'a',
+    steps: [{ id: 'a', run: 'skill:x', writes: ['out/**'], roles: [{ id: 'r', writes: ['evil/**'] }], next: 'done' }],
+  }), /not in step writes/)
+})
+test('role isolation must match step isolation', () => {
+  assert.throws(() => validateProcess({
+    contract: 'superagent.process/v1', entry: 'a',
+    steps: [{ id: 'a', run: 'skill:x', writes: [], isolation: 'shared', roles: [{ id: 'r', isolation: 'fresh' }], next: 'done' }],
+  }), /isolation must match/)
+})
 test('wait requires human and outcomes', () => {
   assert.throws(() => validateProcess({
     contract: 'superagent.process/v1',

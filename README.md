@@ -50,6 +50,7 @@ node lib/process-cli.js resume --run <id> --outcome <outcome>
 # Inspect a run.
 node lib/process-cli.js status --run <id>
 
+# Add --notify "<command>" to send each event as JSON on that command's stdin.
 # Add --events to run/resume/retry to print wait/done/blocked JSON lines on stderr.
 ```
 

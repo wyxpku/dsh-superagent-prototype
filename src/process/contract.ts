@@ -98,9 +98,15 @@ export function validateProcess(raw: unknown, path = '<process>'): ProcessDefini
     const writes = value.writes === undefined ? [] : strings(value.writes, `step ${value.id} writes`, path)
     if (hasRun && value.writes === undefined) throw new ProcessError(`step ${value.id} writes must be a non-empty string array`, path)
     const produces = value.produces === undefined ? [] : strings(value.produces, `step ${value.id} produces`, path)
+    const run = hasRun ? parseRun(value.run, path) : undefined
+    if (roles.length && run?.kind !== 'skill') throw new ProcessError(`step ${value.id} roles require a skill step`, path)
+    for (const role of roles) {
+      for (const write of role.writes ?? []) if (!writes.includes(write)) throw new ProcessError(`role ${role.id} write is not in step writes: ${write}`, path)
+      if (role.isolation && role.isolation !== value.isolation) throw new ProcessError(`role ${role.id} isolation must match the step isolation`, path)
+    }
     return {
       id: value.id,
-      ...(hasRun ? { run: parseRun(value.run, path) } : { wait: parseWait(value.wait, path) }),
+      ...(run ? { run } : { wait: parseWait(value.wait, path) }),
       needs,
       ...(roles.length ? { roles } : {}),
       ...(value.isolation === 'fresh' || value.isolation === 'shared' ? { isolation: value.isolation } : {}),
