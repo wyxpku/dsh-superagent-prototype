@@ -1,6 +1,6 @@
 /** Watches process runs tagged with a ticket and notifies the orchestrator at wait/done/blocked transitions. */
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { defaultStateDir } from '../process/state.ts'
 import type { RunState } from '../process/types.ts'
 import type { Sessions } from './sessions.ts'
@@ -9,7 +9,7 @@ const POLL_MS = 5000
 
 /** One-line summary for the orchestrator; the panel can open the ticket for detail. */
 function summary(state: RunState): string {
-  if (state.status === 'waiting' && state.pending) return `Process ${state.id} waiting at ${state.pending.step}: ${state.pending.ask}`
+  if (state.status === 'waiting' && state.pending) return `Process ${state.id} waiting at ${state.pending.step}: ${state.pending.ask}. Resume with superagent-process resume --run ${state.id} --outcome <outcome>.`
   if (state.status === 'done') return `Process ${state.id} done`
   return `Process ${state.id} ${state.status}: ${state.message ?? ''}`.trim()
 }
@@ -22,6 +22,7 @@ export class ProcessWatcher {
     private readonly sessions: Pick<Sessions, 'notify'>,
     private readonly directory = defaultStateDir(),
     private readonly interval = POLL_MS,
+    private readonly projectOf?: (ticket: string) => string | undefined,
   ) {}
 
   start(): void {
@@ -45,11 +46,14 @@ export class ProcessWatcher {
       let state: RunState
       try { state = JSON.parse(readFileSync(join(this.directory, name), 'utf8')) as RunState } catch { continue }
       if (!state.ticket || !['waiting', 'done', 'blocked', 'failed'].includes(state.status)) continue
+      const project = this.projectOf?.(state.ticket)
+      if (project && !resolve(state.project).startsWith(`${resolve(project)}/`) && resolve(state.project) !== resolve(project)) continue
       const signature = `${state.status}:${state.current}:${state.pending?.step ?? ''}:${state.message ?? ''}`
       if (this.seen.get(state.id) === signature) continue
-      this.seen.set(state.id, signature)
-      try { this.sessions.notify(`process:${state.ticket}`, { run: state.id, ticket: state.ticket, status: state.status, current: state.current }, summary(state)) }
-      catch { /* the run store is the source of truth; a failed notice is retried on the next transition */ }
+      try {
+        this.sessions.notify(`process:${state.ticket}:${state.id}`, { run: state.id, ticket: state.ticket, status: state.status, current: state.current }, summary(state))
+        this.seen.set(state.id, signature)
+      } catch { /* the run store is the source of truth; a failed notice is retried on the next poll */ }
     }
   }
 }

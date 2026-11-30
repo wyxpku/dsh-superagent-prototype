@@ -36,7 +36,7 @@ export class ProcessRuntime {
   /** Starts a new run and advances until a wait or a terminal state. */
   async start(input: string, id = newRunId(), ticket?: string): Promise<AdvanceResult> {
     if (!/^[A-Za-z0-9._-]+$/.test(id)) throw new Error('invalid run id')
-    const release = this.lock()
+    const release = this.lock(id)
     try { return await this.startLocked(input, id, ticket) } finally { release() }
   }
 
@@ -59,7 +59,7 @@ export class ProcessRuntime {
 
   /** Resumes a waiting run with a declared outcome. */
   async resume(id: string, outcome: string): Promise<AdvanceResult> {
-    const release = this.lock()
+    const release = this.lock(id)
     try { return await this.resumeLocked(id, outcome) } finally { release() }
   }
 
@@ -86,7 +86,7 @@ export class ProcessRuntime {
 
   /** Retries a failed/blocked run, or a crashed `running` run with force; it re-runs the current step. */
   async retry(id: string, force = false): Promise<AdvanceResult> {
-    const release = this.lock()
+    const release = this.lock(id)
     try {
       const state = await readRun(this.stateDir, id)
       if (!state) throw new Error(`run not found: ${id}`)
@@ -104,9 +104,11 @@ export class ProcessRuntime {
   /** Reads a run without changing it. */
   status(id: string): Promise<RunState | undefined> { return readRun(this.stateDir, id) }
 
-  private lock(): () => void {
+  private lock(id: string): () => void {
     mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
-    return lockSync(this.stateDir, { realpath: false, stale: 30 * 60_000, retries: 0 })
+    const target = join(this.stateDir, id)
+    mkdirSync(target, { recursive: true, mode: 0o700 })
+    return lockSync(target, { realpath: false, stale: 30 * 60_000, retries: 0 })
   }
 
   private async save(state: RunState): Promise<void> { await writeRun(this.stateDir, state) }

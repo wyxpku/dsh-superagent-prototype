@@ -87,6 +87,12 @@ test('linear step failure does not advance', async () => {
   const result = await runtime.start('fix bug', 'run-fail')
   assert.equal(result.state.status, 'failed')
 })
+test('start records a ticket tag for the app watcher', async () => {
+  const root = fixture(process)
+  const instructions = await loadProjectInstructions(root)
+  const result = await new ProcessRuntime(instructions, new FakeExecutor({ classify: { outcome: 'simple' } }), undefined, join(root, 'state')).start('fix bug', 'run-ticket', 'ticket-1')
+  assert.equal(result.state.ticket, 'ticket-1')
+})
 test('emits wait/done events and writes evidence files', async () => {
   const root = fixture(process)
   const instructions = await loadProjectInstructions(root)

@@ -210,7 +210,7 @@ export class Runtime extends Service implements SourceHost {
     this.sessions.install()
     this.executor.install()
     await this.sessions.ensure(this.masterId, this.machine.stateDir, 'dsh-superagent orchestrator', 'orchestrator')
-    this.processWatcher = new ProcessWatcher(this.sessions)
+    this.processWatcher = new ProcessWatcher(this.sessions, undefined, undefined, ticket => this.store.tickets.get(ticket)?.execution?.directory)
     this.processWatcher.start()
     for (const id of this.settings.syncable()) await this.settings.sync(id).catch(() => { /* sync() records its failure in health. */ })
     // If stop() was called while awaiting setup, session creation, or policy sync, do not start background loops.

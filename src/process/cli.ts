@@ -111,7 +111,7 @@ async function main(): Promise<number> {
     if (runId && await readRun(stateDir, runId)) throw new Error(`run already exists: ${runId}`)
     const model = value(args, '--model')
     const runtime = new ProcessRuntime(instructions, new DefaultStepExecutor(root, model), new GitWorkspaceGuard(root), stateDir, events)
-    const result = await runtime.start(input, runId)
+    const result = await runtime.start(input, runId, ticket)
     printState(result.state, json)
     return result.state.status === 'blocked' || result.state.status === 'failed' ? 1 : 0
   }
