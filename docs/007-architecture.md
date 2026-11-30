@@ -451,6 +451,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/process-runtime.spec.ts` | Step loop, wait/resume, evidence and write-scope blocking with fake executors |
 | `tests/process-guard.spec.ts` | Git write guard: clean start, per-step baseline, commits, untracked/read-only paths and glob matching |
 | `tests/process-runner.spec.ts` | Fake Claude: outcome parsing, missing OUTCOME, is_error, unexpected outcome; command ok/failed |
+| `tests/process-tool.spec.ts` | `orchestrator_process` worker tool loads the ticket project and returns the dry-run plan |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |
 | `tests/client.spec.tsx`, `tests/navigation.spec.ts`, `tests/controls.spec.tsx` | The client plugin's registration and polling, Session navigation and route memory, the local controls, and the panel's imports, which have no cycle |
 | `tests/panel-overview.spec.tsx`, `panel-source.spec.tsx`, `panel-trigger.spec.tsx`, `panel-eval.spec.tsx`, `panel-execution.spec.tsx` | Each page of the panel, against a fake management API answered by route |
