@@ -49,6 +49,8 @@ node lib/process-cli.js resume --run <id> --outcome <outcome>
 
 # Inspect a run.
 node lib/process-cli.js status --run <id>
+
+# Add --events to run/resume/retry to print wait/done/blocked JSON lines on stderr.
 ```
 
 The worker tool `orchestrator_process` exposes `dry-run`, `validate` and `status` only, constrained to the ticket execution directory; execution stays in the CLI.
